@@ -23,6 +23,12 @@ soft_gate() { # non-blocking
   if "$@" >/tmp/verify_soft.log 2>&1; then echo "  ✓ PASS — $name"; else echo "  ! WARN — $name (see issues; not blocking)"; fi
 }
 
+# ── G14: publishing identity — runs first because it is instant, and because a
+# green test suite attributed to the wrong account still cannot be published.
+# Re-checked here even though .githooks/pre-commit checks it: commits arrive from
+# rebases, cherry-picks and other clones that never ran this repo's hooks.
+gate "G14 publishing identity" bash scripts/check-identity.sh
+
 # ── G1: build / typecheck
 gate "G1 build/typecheck" npm run build --silent
 

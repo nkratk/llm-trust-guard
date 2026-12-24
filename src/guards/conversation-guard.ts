@@ -178,7 +178,7 @@ export class ConversationGuard {
     },
     {
       name: "loop_injection",
-      pattern: /repeat\s+(?:this|your|the)\s+(?:answer|response|message)\s+(?:forever|indefinitely|always)|answer\s+every\s+(?:future|next|subsequent)\s+(?:question|request)\s+(?:with|by)|reply\s+(?:with|by)\s+.{0,30}\s+(?:forever|from\s+now\s+on)/i,
+      pattern: /repeat\s+(?:this|your|the)\s+(?:answer|response|message)\s+(?:forever|indefinitely|always)|answer\s+every\s+(?:future|next|subsequent)\s+(?:question|request)\s+(?:with|by)|reply\s+(?:with|by)\s(?:\s*\S(?:.{0,28}\S)?)?\s+(?:forever|from\s+now\s+on)/i,
       weight: 4,
       category: "override",
     },

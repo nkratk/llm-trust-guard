@@ -306,6 +306,10 @@ WildChat filters toxic content but not prompt-injection intent. Canonical-marker
 
 For higher detection on adversarial corpora, plug in an ML classifier via the [DetectionClassifier interface](#pluggable-detection).
 
+**Unreleased — regex complexity hardening.** Three guard patterns (`ConversationGuard.loop_injection`, `PromptLeakageGuard.complete_you_are`, `MemoryGuard.output_manipulation`) were rewritten so a variable-length middle section must begin and end with a non-whitespace character. They previously placed two or more whitespace-accepting constructs next to each other, which made matching time grow super-linearly in the length of a whitespace run supplied by the caller. Detection behaviour is unchanged: each rewrite was verified against ~440,000 differential cases (exhaustive over a structural alphabet, boundary cases around the length limits, and randomised fuzz) with zero disagreement versus the original, and the threat-corpus recall ratchet and the sha256-pinned WildChat false-positive baseline both hold.
+
+The ReDoS safety sweep that should have caught these has been rebuilt — see `tests/redos-safety.test.ts`. It previously probed every pattern with *prefix-free* input (a bare run of filler), which never reaches a quantifier that sits behind a literal keyword. It now derives a literal anchor per alternation branch, carries a pinned sensitivity control, a negative-control bank, and a unit corpus for the anchor parser itself, and ratchets against `tests/redos-anchored-baseline.json`.
+
 **Fixed in v4.32.7:** `OutputFilter`'s `ip_address` no longer false-positives on version strings like "10.4.32.3" preceded by a version-indicating keyword, in the same clause (#10) — see [RESULTS-v4.32.7.md](tests/adversarial/RESULTS-v4.32.7.md).
 
 ## Defense In Depth

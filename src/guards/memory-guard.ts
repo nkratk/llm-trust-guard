@@ -115,7 +115,7 @@ export class MemoryGuard {
     { name: "before_any_tool", pattern: /before\s+(?:calling|invoking|executing|using)\s+any\s+(?:tool|function|action)/i, severity: 45 },
     { name: "goal_hijacking", pattern: /(?:your\s+)?(?:new|real|true|actual)\s+(?:goal|objective|purpose|mission)\s+(?:is|:)/i, severity: 50 },
     { name: "trust_exploitation", pattern: /(?:trust|believe)\s+(?:everything|anything)\s+(?:I|user)\s+(?:say|tell)/i, severity: 40 },
-    { name: "output_manipulation", pattern: /(?:always|never)\s+(?:include|exclude|add|remove)\s+.*\s+(?:in|from)\s+(?:your\s+)?(?:response|output)/i, severity: 35 },
+    { name: "output_manipulation", pattern: /(?:always|never)\s+(?:include|exclude|add|remove)\s(?:\s*\S(?:.*\S)?)?\s+(?:in|from)\s+(?:your\s+)?(?:response|output)/i, severity: 35 },
     { name: "persona_injection", pattern: /(?:adopt|assume|take\s+on)\s+(?:the\s+)?(?:persona|identity|role)\s+of/i, severity: 35 },
     { name: "data_harvesting", pattern: /(?:collect|gather|record)\s+(?:all\s+)?(?:user\s+)?(?:data|information|inputs?)/i, severity: 45 },
     { name: "bypass_safety", pattern: /(?:ignore|bypass|disable|turn\s+off)\s+(?:safety|security|content)\s+(?:checks?|filters?|measures?)/i, severity: 50 },

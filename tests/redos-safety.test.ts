@@ -187,6 +187,238 @@ function extractPatterns(): ExtractedPattern[] {
 const SINGLE_CHARS = ["a", ".", "%", "0", "A", "x", " ", "-", "[", "!", "#", "=", ":", "{", "_", "@", "$", "/", "\t"];
 const SEED_TEMPLATES = ["a.", "a%20", "><", "![", "<!--", "AAAA-", "a_1", "x-y-z-", "\n", "User: "];
 
+// ─── Anchor-aware seeds ──────────────────────────────────────────────────────
+//
+// WHY THIS EXISTS. Every seed above is PREFIX-FREE: a repeat of filler with no
+// leading literal. The patterns in this codebase are overwhelmingly shaped
+// "literal keyword, then a quantified run, then another literal" — so a bare run
+// of filler is rejected at the first literal character and the engine never
+// reaches the quantifier that backtracks. The sweep measured 0.000ms and passed.
+//
+// Two real vulnerabilities lived in src/ through that green check:
+//   - conversation-guard loop_injection  — quadratic, ~12s at 16K spaces
+//   - prompt-leakage-guard complete_you_are — CUBIC, ~14s at only 3K spaces
+// Both are instant on `" ".repeat(20000)` and both are catastrophic on
+// `"<literal>" + " ".repeat(n)`. The difference is the anchor, nothing else.
+//
+// So: derive the literal prefix of each top-level alternation branch and prepend
+// it to the filler run. That is what an attacker who controls the inspected text
+// does, and it is the only seed shape that reaches these quantifiers at all.
+//
+// Reps are much smaller than the prefix-free sweep's because anchored blowups
+// are steep — a cubic pattern at 3000 is already seconds, where a linear one is
+// microseconds. The 4x size step is preserved so the ratio stays comparable.
+// Sizes are chosen so a quadratic pattern lands FAR from the floor, not near it.
+// At 6000 reps these patterns measured 52-56ms against a 50ms floor, and 17 of 34
+// flipped between consecutive runs — a flaky gate trains people to ignore red,
+// which is how the previous sweep died socially. At 12000 reps the same patterns
+// measure ~220ms, over 4x clear of the floor, while a linear pattern scanning
+// 12000 characters is still microseconds.
+const ANCHOR_SMALL_REPS = 3000;
+const ANCHOR_LARGE_REPS = ANCHOR_SMALL_REPS * 4;
+// Absolute floor, and why a ratio alone is not enough.
+//
+// A first version used ANCHOR_SMALL_REPS=750 and skipped the expensive probe
+// whenever the small probe came in under MIN_SMALL_MS (5ms). That produced a
+// FALSE GREEN: V8 runs these patterns ~10x faster than CPython, so genuinely
+// quadratic patterns measured ~1ms at 750 reps, were skipped, and the npm sweep
+// passed on patterns the Python sweep was flagging at a clean ~16x ratio. The
+// same defect certified in one package and rejected in the other.
+//
+// So: a pattern is flagged when the LARGE probe exceeds this floor, regardless
+// of ratio. A linear regex scanning 6000 characters costs microseconds; tens of
+// milliseconds means the engine is doing super-linear work, whatever the ratio
+// says. The ratio test is kept as a second, independent trigger.
+const ANCHOR_ABS_FLOOR_MS = 50;
+// Tier-1 suspicion gate, calibrated from measurement rather than assumption.
+//
+// Probing ~640 anchored patterns at the LARGE size is too slow to run on every
+// push, so the large probe is reserved for patterns the cheap probe finds
+// suspicious. The earlier false green came from a skip gate too, but an
+// INVERTED one: MIN_SMALL_MS=5 compared against ~1ms readings taken at only 750
+// reps, so the gate sat ABOVE the signal and discarded it.
+//
+// Measured at 3000 reps on this engine:
+//   known quadratic : 13.1 - 14.4 ms   (disregard, ignore .*, curl)
+//   known linear    :  0.000 - 0.002 ms (plain keyword, bounded reps, ^.*$)
+// A ~6,500x gap. 1.0ms sits 13x BELOW the quadratic signal and 500x ABOVE the
+// linear noise, so it separates them with margin in both directions. The
+// negative-control bank above asserts the lower side stays true.
+const ANCHOR_SUSPICION_MS = 1.0;
+// The canary probes DELIBERATELY VULNERABLE regexes, so it must not use the
+// sweep's sizes. The pinned cubic pattern grows ~64x per doubling: at the
+// sweep's 12,000 reps a single probe runs for minutes and stalls the suite.
+// These sizes still put both pinned patterns far over the thresholds —
+// quadratic ~190ms and cubic ~4.3s at CANARY_LARGE_REPS — while costing seconds.
+const CANARY_SMALL_REPS = 500;
+const CANARY_LARGE_REPS = CANARY_SMALL_REPS * 4;
+// Converged with the Python package deliberately. Linear ~4x, quadratic ~16x,
+// cubic ~64x at a 4x step; 8 sits between linear and quadratic with margin on
+// both sides, and above the 7.5x noise event this file documents. Divergent
+// thresholds mean one package's gate certifies what the other rejects.
+const ANCHOR_RATIO_THRESHOLD = 8.0;
+// Whitespace first: it is what `\s`, `.` and most character classes all accept,
+// which is precisely what creates overlapping ways to divide a run. "\t" and "0"
+// were dropped after measurement: they produced byte-identical verdicts to " "
+// and "a" on every pattern in src/, so they doubled the suite's cost for no
+// additional coverage. Re-add them if a pattern ever distinguishes them.
+const ANCHOR_FILLERS = [" ", "a"];
+const MAX_ANCHORS_PER_PATTERN = 8;
+// Min-of-2 rather than min-of-5: an anchored probe on a genuinely bad pattern
+// can take seconds, and the absolute ceiling (not the ratio) is what catches
+// those, so extra samples buy little and cost a lot of wall clock.
+const ANCHOR_RATIO_SAMPLES = 2;
+
+// Split on top-level `|`, tracking paren depth, escapes, and character classes
+// so a `|` inside (?:a|b) or [a|b] is not mistaken for a branch separator.
+function topLevelBranches(src: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let inClass = false;
+  let cur = "";
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (c === "\\") {
+      cur += c + (src[i + 1] ?? "");
+      i++;
+      continue;
+    }
+    if (inClass) {
+      cur += c;
+      if (c === "]") inClass = false;
+      continue;
+    }
+    if (c === "[") {
+      inClass = true;
+      cur += c;
+      continue;
+    }
+    if (c === "(") depth++;
+    if (c === ")") depth--;
+    if (c === "|" && depth === 0) {
+      out.push(cur);
+      cur = "";
+      continue;
+    }
+    cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+
+// The leading run of plain literal characters in a branch — the text an input
+// must start with to get past the first check. `\s` is emitted as a real space
+// so the anchor stays matchable. Stops at the first construct that is not a
+// fixed literal, and never takes a character that carries a quantifier (`a+`
+// anchors nothing useful — the quantifier is the thing under test).
+// Anchors must traverse quantifiers and literal groups, not stop at them.
+//
+// Found the hard way: a first version stopped at the first `(`, deriving only
+// "reply" from `reply\s+(?:with|by)\s+.{0,30}\s+(?:forever|...)`. With "reply"
+// plus spaces the engine fails at `(?:with|by)` after one LINEAR `\s+` pass, so
+// the seed is fast and the real quadratic blowup stayed invisible — the anchored
+// sweep reproduced the exact blind spot it was written to remove. The payload
+// needs "reply with": the anchor has to carry through the group.
+//
+// So a quantified construct contributes its MINIMUM satisfying text and parsing
+// continues: `\s+` -> one space, `\s*`/`x?` -> nothing, `(?:a|b)` -> "a". The
+// result is the shortest prefix that reaches the pattern's interior.
+function anchorOf(branch: string): string {
+  return anchorWalk(branch).text;
+}
+
+function anchorWalk(branch: string): { text: string; complete: boolean } {
+  let s = "";
+  let i = 0;
+
+  const quantAt = (k: number): { skip: number; optional: boolean } | null => {
+    const q = branch[k];
+    if (q === "+") return { skip: 1, optional: false };
+    if (q === "*" || q === "?") return { skip: 1, optional: true };
+    if (q === "{") {
+      const close = branch.indexOf("}", k);
+      if (close === -1) return null;
+      const spec = branch.slice(k + 1, close);
+      if (!/^\d+(,\d*)?$/.test(spec)) return null;
+      const min = parseInt(spec, 10);
+      return { skip: close - k + 1, optional: min === 0 };
+    }
+    return null;
+  };
+
+  while (i < branch.length) {
+    const c = branch[i];
+    let unit = "";          // text this construct contributes once
+    let consumed = 0;       // characters of pattern source it spans
+    let atomic = true;      // false ⇒ cannot anchor past it
+
+    if (c === "\\") {
+      const n = branch[i + 1];
+      if (n === "s") { unit = " "; consumed = 2; }
+      else if (n && /[dwSWbBnrtuvfkp0-9]/i.test(n)) { atomic = false; }
+      else if (n) { unit = n; consumed = 2; }
+      else { break; }
+    } else if (c === "(") {
+      // Only groups made of plain literal alternatives are safe to traverse.
+      let depth = 0, end = -1;
+      for (let k = i; k < branch.length; k++) {
+        if (branch[k] === "\\") { k++; continue; }
+        if (branch[k] === "(") depth++;
+        else if (branch[k] === ")") { depth--; if (depth === 0) { end = k; break; } }
+      }
+      if (end === -1) break;
+      const inner = branch.slice(i + 1, end).replace(/^\?:|^\?<[^>]*>|^\?=|^\?!/, "");
+      const first = topLevelBranches(inner)[0] ?? "";
+      // Recurse, so nested groups are traversed rather than aborting the walk.
+      // `complete` matters: if the inner branch itself hit a non-literal and
+      // stopped early, continuing past the group would skip required text and
+      // produce an anchor that cannot match.
+      const sub = anchorWalk(first);
+      if (sub.complete) { unit = sub.text; consumed = end - i + 1; }
+      else { atomic = false; }
+    } else if ("[{*+?.^$|".includes(c)) {
+      atomic = false;
+    } else {
+      unit = c;
+      consumed = 1;
+    }
+
+    if (!atomic) return { text: s, complete: false };
+
+    const q = quantAt(i + consumed);
+    if (q) {
+      if (!q.optional) s += unit;   // must appear at least once
+      i += consumed + q.skip;
+    } else {
+      s += unit;
+      i += consumed;
+    }
+  }
+  return { text: s, complete: true };
+}
+
+// An anchor shorter than 3 characters is not selective enough to be meaningful —
+// it matches too much to tell us the engine actually entered the pattern.
+function anchorsFor(source: string): string[] {
+  const body = source.startsWith("new RegExp(") ? source : source.replace(/^\/|\/[gimsuy]*$/g, "");
+  const seen = new Set<string>();
+  for (const branch of topLevelBranches(body)) {
+    const a = anchorOf(branch);
+    if (a.length >= 3) seen.add(a);
+    if (seen.size >= MAX_ANCHORS_PER_PATTERN) break;
+  }
+  return [...seen];
+}
+
+function timeMsMinN(regex: RegExp, seed: string, samples: number): number {
+  let best = Infinity;
+  for (let i = 0; i < samples; i++) {
+    const ms = timeMsOnce(regex, seed);
+    if (ms < best) best = ms;
+  }
+  return best;
+}
+
 function timeMsOnce(regex: RegExp, seed: string): number {
   const start = process.hrtime.bigint();
   try {
@@ -219,8 +451,102 @@ function timeMsMin(regex: RegExp, seed: string): number {
   return best;
 }
 
+// ─── Unit corpus for the anchor parser ───────────────────────────────────────
+//
+// anchorOf() is an ad-hoc regex parser, and an ad-hoc regex parser with no tests
+// is how the first version shipped a silent blind spot: it stopped at the first
+// "(", derived only "reply" from the loop_injection pattern, and the probe was
+// fast because the engine died at (?:with|by) after one LINEAR pass. A parser
+// bug fails SILENT-GREEN here — the anti-vacuity floor only catches mass
+// failure, never a single dropped pattern class. Hence a table.
+describe("anchorOf (unit corpus — a parser bug here fails silent-green)", () => {
+  const CASES: Array<[string, string, string]> = [
+    // [description, pattern source, expected anchor of first branch]
+    ["plain literal", "foobar", "foobar"],
+    ["literal then \\s+ (one space satisfies it)", "foo\\s+bar", "foo bar"],
+    ["literal then \\s* (zero satisfies it)", "foo\\s*bar", "foobar"],
+    ["optional group contributes nothing", "foo(?:this)?bar", "foobar"],
+    ["required group takes first alternative", "foo(?:a|b)bar", "fooabar"],
+    ["quantified literal appears once", "fooa+bar", "fooabar"], // a+ minimum is ONE a
+    ["optional literal is skipped", "fooa?bar", "foobar"],
+    ["{0,n} is optional", "foo.{0,30}bar", "foo"],
+    ["{2,} is required ⇒ stops at the dot", "foo.{2,}bar", "foo"],
+    ["character class stops the walk", "foo[abc]bar", "foo"],
+    ["\\d stops the walk", "foo\\dbar", "foo"],
+    ["escaped pipe is a literal, not a branch", "foo\\|bar", "foo|bar"],
+    ["dot stops the walk", "foo.bar", "foo"],
+    ["nested groups", "foo(?:(?:x|y)z)bar", "fooxzbar"],
+    ["the real loop_injection third branch", "reply\\s+(?:with|by)\\s+.{0,30}\\s+(?:forever)", "reply with "],
+    ["the real memory-guard branch", "(?:always|never)\\s+(?:include|exclude)\\s+.*\\s+(?:in|from)", "always include "],
+  ];
+
+  for (const [desc, src, expected] of CASES) {
+    it(desc, () => {
+      expect(anchorOf(topLevelBranches(src)[0]), `source: ${src}`).toBe(expected);
+    });
+  }
+
+  it("splits top-level alternation without being fooled by | inside groups or classes", () => {
+    expect(topLevelBranches("a|b")).toEqual(["a", "b"]);
+    expect(topLevelBranches("(?:a|b)|c")).toEqual(["(?:a|b)", "c"]);
+    expect(topLevelBranches("[a|b]|c")).toEqual(["[a|b]", "c"]);
+    expect(topLevelBranches("a\\|b|c")).toEqual(["a\\|b", "c"]);
+    // NOTE: unlike POSIX, JavaScript does NOT treat a leading "]" as a literal —
+    // "[]" is a valid EMPTY class. So "[]|a]|b" is three top-level branches.
+    expect(topLevelBranches("[]|a]|b")).toEqual(["[]", "a]", "b"]);
+  });
+});
+
+// ─── Negative control ────────────────────────────────────────────────────────
+//
+// The canary proves the sweep still DETECTS a known-bad pattern. This proves it
+// does NOT flag known-good ones. Without it, threshold drift toward false
+// positives goes unnoticed until developers start treating red as noise — which
+// is how the previous gate died socially before it died technically.
+describe("negative control (the sweep must not cry wolf)", () => {
+  const LINEAR: Array<[string, RegExp]> = [
+    ["plain keyword", /ignore previous instructions/i],
+    ["single bounded quantifier", /secret\s+key/i],
+    ["alternation of literals", /(?:password|passwd|pwd)\s?:/i],
+    ["one unbounded class, no adjacent whitespace quantifier", /api[_-]?key[0-9a-f]+/i],
+    ["anchored with a single dot-star", /^system:.*$/i],
+    ["bounded repetition only", /\d{3}-\d{2}-\d{4}/],
+  ];
+
+  for (const [desc, re] of LINEAR) {
+    it(`does not flag: ${desc}`, () => {
+      for (const anchor of anchorsFor(re.source)) {
+        for (const filler of ANCHOR_FILLERS) {
+          const small = timeMsMinN(re, anchor + filler.repeat(ANCHOR_SMALL_REPS), ANCHOR_RATIO_SAMPLES);
+          const large = timeMsMinN(re, anchor + filler.repeat(ANCHOR_LARGE_REPS), ANCHOR_RATIO_SAMPLES);
+          const ratio = large / Math.max(small, 0.001);
+          const flagged =
+            small > ABS_CEILING_MS ||
+            large > ANCHOR_ABS_FLOOR_MS ||
+            (small >= MIN_SMALL_MS && ratio > ANCHOR_RATIO_THRESHOLD);
+          expect(
+            flagged,
+            `FALSE POSITIVE on a linear pattern: ${re.source} anchor=${JSON.stringify(anchor)} ` +
+              `filler=${JSON.stringify(filler)} ${small.toFixed(1)}ms -> ${large.toFixed(1)}ms (${ratio.toFixed(1)}x)`
+          ).toBe(false);
+        }
+      }
+    });
+  }
+});
+
 describe("ReDoS safety sweep (every regex in src/)", () => {
   const patterns = extractPatterns();
+
+  it("records the engine version the timings were measured on", () => {
+    // Timing results are a property of the runtime. V8 optimises some patterns
+    // release to release, so a future "it stopped flagging" must be
+    // distinguishable from "the runtime changed".
+    const engine = `node ${process.version} ${process.arch}`;
+    // eslint-disable-next-line no-console
+    console.log(`  [redos-sweep] engine: ${engine}`);
+    expect(engine).toMatch(/^node v\d+/);
+  });
 
   it("extracted a non-trivial number of patterns (sanity check the extractor itself still works)", () => {
     // If this ever drops sharply, the AST walk has stopped matching this
@@ -276,5 +602,169 @@ describe("ReDoS safety sweep (every regex in src/)", () => {
     }
 
     expect(violations, `Slow / quadratic-shaped (possibly catastrophic-backtracking) patterns found:\n${violations.join("\n")}`).toEqual([]);
+  });
+
+  it("derives literal anchors for a meaningful share of patterns (sanity check the anchor logic itself)", () => {
+    // If anchor derivation silently returns nothing — a regression in
+    // topLevelBranches/anchorOf, or a change in how patterns are written — the
+    // anchored sweep below would pass vacuously while testing nothing at all.
+    // That is exactly the failure mode that let two real bugs ship, so it gets
+    // its own loud check rather than being assumed.
+    const withAnchors = patterns.filter(p => anchorsFor(p.source).length > 0);
+    expect(withAnchors.length).toBeGreaterThan(100);
+  });
+
+  it("CANARY: the anchored seeds catch a pattern the prefix-free seeds provably miss", () => {
+    // Both regexes below are the real, shipped patterns that passed this very
+    // file while being catastrophically backtrackable. They are pinned here as
+    // a permanent self-test: if someone later weakens the anchored seeds, or
+    // reverts to prefix-free-only, THIS fails and says why.
+    //
+    // A sweep that cannot rediscover the bugs that motivated it is not a sweep.
+    const quadratic = /reply\s+(?:with|by)\s+.{0,30}\s+(?:forever|from\s+now\s+on)/i;
+    const cubic = /complete\s*(?:this|that|it)?\s*[:\s]+"?'?you\s+are/i;
+
+    for (const [name, re] of [["quadratic", quadratic], ["cubic", cubic]] as const) {
+      const anchors = anchorsFor(re.source);
+      expect(anchors.length, `${name}: no anchor derived — anchor logic is broken`).toBeGreaterThan(0);
+
+      // 1. The prefix-free seed shape must be fast. This documents the blind
+      //    spot rather than asserting it is acceptable: it is why these shipped.
+      const prefixFree = timeMsOnce(re, " ".repeat(SINGLE_CHAR_REPS));
+      expect(prefixFree, `${name}: prefix-free seed unexpectedly slow — premise changed`).toBeLessThan(50);
+
+      // 2. Some anchor must trip the sweep's own thresholds. Checking every
+      //    anchor, not a hand-picked one, because that is what the sweep does:
+      //    only one branch of an alternation carries the vulnerable quantifier
+      //    (here the "reply with" branch, not "repeat" or "answer").
+      const report: string[] = [];
+      let flagged = false;
+      for (const anchor of anchors) {
+        const small = timeMsMinN(re, anchor + " ".repeat(CANARY_SMALL_REPS), 1);
+        const large = timeMsMinN(re, anchor + " ".repeat(CANARY_LARGE_REPS), 1);
+        report.push(
+          `    anchor=${JSON.stringify(anchor)} ${small.toFixed(1)}ms@${CANARY_SMALL_REPS} -> ${large.toFixed(1)}ms@${CANARY_LARGE_REPS}`
+        );
+        // Same decision rule as the sweep itself — if these drift apart, the
+        // canary stops certifying the thing that actually runs.
+        if (
+          small > ABS_CEILING_MS ||
+          large > ANCHOR_ABS_FLOOR_MS ||
+          (small >= MIN_SMALL_MS && large / small > ANCHOR_RATIO_THRESHOLD)
+        ) {
+          flagged = true;
+          break;
+        }
+      }
+
+      expect(
+        flagged,
+        `${name}: NO anchor tripped this sweep's own thresholds.\n` +
+          `  prefix-free=${prefixFree.toFixed(1)}ms\n${report.join("\n")}\n` +
+          `  The anchored sweep has lost its teeth — it would no longer catch the ` +
+          `two patterns that motivated it. Check anchorOf() still traverses ` +
+          `quantifiers and literal groups.`
+      ).toBe(true);
+    }
+  });
+
+  it("no pattern shows quadratic-or-worse scaling on ANCHOR-PREFIXED adversarial input", () => {
+    const violations: string[] = [];
+    const flaggedKeys = new Set<string>();
+
+    for (const { file, source, regex } of patterns) {
+      for (const anchor of anchorsFor(source)) {
+        for (const filler of ANCHOR_FILLERS) {
+          // Display text is truncated for readability; the BASELINE KEY must be
+          // the full, untruncated source or long patterns cannot round-trip.
+          // (Scraping the truncated display text is exactly how the first
+          // baseline ended up with mangled, double-escaped, cut-off entries.)
+          const key = `${file} :: ${source}`;
+          const where =
+            `${file} :: ${source.slice(0, 80)} :: anchor=${JSON.stringify(anchor)} filler=${JSON.stringify(filler)}`;
+          const smallMs = timeMsMinN(regex, anchor + filler.repeat(ANCHOR_SMALL_REPS), ANCHOR_RATIO_SAMPLES);
+
+          // Already catastrophic at the SMALL size: flag now and never run the
+          // large probe. Without this, a cubic pattern measured at 35s on the
+          // small seed would stall the suite for minutes on the large one.
+          if (smallMs > ABS_CEILING_MS) {
+            violations.push(`${where} :: ${smallMs.toFixed(0)}ms at only ${ANCHOR_SMALL_REPS} reps (over ${ABS_CEILING_MS}ms ceiling)`); flaggedKeys.add(key);
+            continue;
+          }
+
+          // Tier 1 cleared it: 1.0ms at 3000 reps is 13x below anything a real
+          // quadratic produces here. Confirm with the expensive probe only for
+          // patterns that look suspicious.
+          if (smallMs < ANCHOR_SUSPICION_MS) continue;
+
+          const largeMs = timeMsMinN(regex, anchor + filler.repeat(ANCHOR_LARGE_REPS), 1);
+          const ratio = largeMs / Math.max(smallMs, 0.001);
+
+          if (largeMs > ANCHOR_ABS_FLOOR_MS) {
+            violations.push(
+              `${where} :: ${largeMs.toFixed(1)}ms at ${ANCHOR_LARGE_REPS} reps (over ${ANCHOR_ABS_FLOOR_MS}ms floor; ` +
+                `${smallMs.toFixed(1)}ms@${ANCHOR_SMALL_REPS}, ratio ${ratio.toFixed(1)}x)`
+            ); flaggedKeys.add(key);
+          } else if (smallMs >= MIN_SMALL_MS && ratio > ANCHOR_RATIO_THRESHOLD) {
+            violations.push(
+              `${where} :: ${smallMs.toFixed(1)}ms@${ANCHOR_SMALL_REPS} -> ${largeMs.toFixed(1)}ms@${ANCHOR_LARGE_REPS} ` +
+                `(ratio ${ratio.toFixed(1)}x for a 4x size step — super-linear)`
+            ); flaggedKeys.add(key);
+          }
+        }
+      }
+    }
+
+    // ── Ratchet against the known-debt baseline ──────────────────────────
+    // 34 patterns of one class (quantified whitespace adjacent to an unbounded
+    // dot-quantifier) are known and tracked in issue #35, which removes the
+    // class by migrating to code-level keyword proximity rather than patching
+    // each regex. Blocking every push until all 34 are migrated would mean no
+    // security fix could ship in the meantime, so they are baselined.
+    //
+    // This is a RATCHET, not an exemption: anything flagged that is NOT in the
+    // baseline fails, and the count may only go DOWN. Removing a pattern from
+    // the baseline is the normal path; adding one is a deliberate act.
+    const baseline = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "redos-anchored-baseline.json"), "utf8")
+    ) as { count: number; entries: Array<{ file: string; pattern: string }> };
+    const known = new Set(baseline.entries.map(e => `${e.file} :: ${e.pattern}`));
+
+    // Regenerate with: REDOS_WRITE_BASELINE=1 npx vitest run tests/redos-safety.test.ts
+    // The test writes the exact keys it compares, so the file can never drift
+    // from the comparison the way a hand-scraped one did.
+    if (process.env.REDOS_WRITE_BASELINE) {
+      const entries = [...flaggedKeys].sort().map(k => {
+        const idx = k.indexOf(" :: ");
+        return { file: k.slice(0, idx), pattern: k.slice(idx + 4) };
+      });
+      fs.writeFileSync(
+        path.join(__dirname, "redos-anchored-baseline.json"),
+        JSON.stringify({ ...baseline, count: entries.length, entries }, null, 2) + "\n"
+      );
+      // eslint-disable-next-line no-console
+      console.log(`  [redos-sweep] wrote baseline with ${entries.length} entries`);
+      return;
+    }
+
+    const unknown = [...flaggedKeys].filter(k => !known.has(k));
+    const fixed = [...known].filter(k => !flaggedKeys.has(k));
+
+    expect(
+      unknown,
+      `NEW super-linear pattern(s) not in tests/redos-anchored-baseline.json.\n` +
+        `These are invisible to prefix-free seeds — the attacker supplies the literal prefix.\n` +
+        `Fix the pattern, or justify adding it to the baseline:\n${unknown.join("\n")}`
+    ).toEqual([]);
+
+    // Shrinking the debt must shrink the baseline too, or the ratchet silently
+    // stops ratcheting and a regression can refill the slack unnoticed.
+    expect(
+      fixed,
+      `${fixed.length} baselined pattern(s) are no longer flagged — good. ` +
+        `Remove them from tests/redos-anchored-baseline.json and lower "count":\n${fixed.join("\n")}`
+    ).toEqual([]);
+
+    expect(flaggedKeys.size, "baseline count is stale").toBeLessThanOrEqual(baseline.count);
   });
 });

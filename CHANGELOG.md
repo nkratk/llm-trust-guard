@@ -5,6 +5,27 @@ All notable changes to `llm-trust-guard` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.32.8] - 2026-12-25
+
+### Security
+
+- **Regular-expression complexity (CWE-1333) in three guard patterns — GHSA-86cx-rv98-j3g4.** Each placed two or more whitespace-accepting constructs adjacent to one another followed by a required literal; when that literal never arrives, every division of a caller-supplied whitespace run between those constructs is attempted. All three are public exports whose purpose is to inspect untrusted text, and the checks are synchronous.
+  - `MemoryGuard.output_manipulation` — cubic. The `\s+.*\s+` run is the cause. Present in **every published 4.x release (4.0.0–4.32.7)**; this is not a recent regression. Measured through the public API: 500 chars 0.18s, 1,000 chars 0.53s, 2,000 chars 4.20s.
+  - `PromptLeakageGuard.complete_you_are` — cubic. Four whitespace-accepting constructs in sequence (`\s*`, an optional filler-word group, `\s*`, `[:\s]+`). Affects 4.32.4–4.32.7 — introduced by the filler-word tolerance added in 4.32.4.
+  - `ConversationGuard.loop_injection` — quadratic. Affects 4.31.0–4.32.7. 32,000 chars took 49.86s.
+  - All three rewritten so the variable-length middle must begin and end with a non-blank. Affected ranges were established by downloading and inspecting all 54 published tarballs, not inferred from source history.
+  - **Detection behaviour is unchanged**, which matters more than the fix itself: a narrower pattern is a silent false negative, and in a detection library that is worse than the denial of service being repaired. Verified over the full 1,188-threat version-matrix corpus against a real registry install of 4.32.7 (1,188 identical, 0 differences) and ~440,000 targeted differential cases per pattern (0 disagreements). Two earlier candidate fixes were rejected by that harness for being *broader* than the original.
+  - Reported privately by F1Security Team HLML (@HLMLSAMDO) for `loop_injection`, with a reproduction, a suggested fix, and differential testing of their own. The two cubic patterns were found afterwards by the rebuilt sweep during the fix and were **not** part of the original report.
+  - Within the invoking thread no timeout can preempt a match: a synchronous regex holds the event loop, so `Promise.race([guard.check(x), timeout])` does not fire its timer (measured). `failMode` is implemented in a `catch` block and covers thrown exceptions only — it is **not** a latency control. A hard bound requires `worker_threads` + `terminate()`, which does interrupt a mid-flight match (measured). See the advisory for the full analysis.
+
+### Fixed
+
+- `tests/redos-safety.test.ts` had been passing while all three patterns above were live, because every seed was **prefix-free** — a bare run of filler with no leading literal, which never reaches a quantifier sitting behind a literal keyword (`" ".repeat(20000)` measures 0.000ms against all three). The sweep now derives a literal anchor per alternation branch, and carries a pinned sensitivity control, a negative-control bank, and a unit corpus for the anchor parser itself. Remaining known debt of the same class is ratcheted in `tests/redos-anchored-baseline.json`: unbaselined findings fail, and the count may only go down.
+
+### Documentation
+
+- `failMode` and `maxInputLength` now document their actual limits at the declaration site. `failMode: "closed"` governs thrown exceptions only and is not a latency bound; `maxInputLength` defaults to 100,000, applies to the `TrustGuard` facade's `userInput` path only, and is not honoured by individual guards.
+
 ## [4.32.7] - 2026-07-23
 
 ### Fixed

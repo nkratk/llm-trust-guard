@@ -467,8 +467,28 @@ export interface TrustGuardConfig {
    */
   sensitivity?: import("./index").SensitivityMode;
   // Input limits
+  //
+  // Applies to `options.userInput` on the TrustGuard facade only. Individual
+  // guards (MemoryGuard.checkWrite, ConversationGuard.check, ...) are separate
+  // public entry points and do NOT honour this option — bound their inputs at
+  // the call site. Default is 100_000, which is far above the length at which a
+  // pathological input can make pattern matching expensive, so it is a
+  // correctness bound rather than a latency bound; set it to the smallest value
+  // your application actually needs.
   maxInputLength?: number;
-  // Error handling
+  // Error handling.
+  //
+  // IMPORTANT: this governs THROWN EXCEPTIONS only. It is implemented in a
+  // `catch` block, so it does not and cannot apply to a guard that is merely
+  // SLOW. Pattern matching is synchronous and cannot be preempted from the
+  // calling thread: a consumer's `Promise.race([guard.check(x), timeout])` will
+  // not fire its timer, because the match holds the event loop (measured).
+  // `failMode: "closed"` therefore does not give you a latency bound.
+  //
+  // If a hard latency bound is required, run guard evaluation in a
+  // `worker_thread` and `terminate()` on timeout — that does interrupt a
+  // mid-flight match — and treat a missing verdict as DENY. Proceeding on
+  // timeout converts a latency problem into skipped detection.
   failMode?: "open" | "closed";
   // Event hooks
   onBlock?: (guardName: string, result: any, requestId: string) => void;

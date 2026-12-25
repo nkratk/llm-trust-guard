@@ -310,7 +310,7 @@ For higher detection on adversarial corpora, plug in an ML classifier via the [D
 
 The ReDoS safety sweep that should have caught these has been rebuilt — see `tests/redos-safety.test.ts`. It previously probed every pattern with *prefix-free* input (a bare run of filler), which never reaches a quantifier that sits behind a literal keyword. It now derives a literal anchor per alternation branch, carries a pinned sensitivity control, a negative-control bank, and a unit corpus for the anchor parser itself, and ratchets against `tests/redos-anchored-baseline.json`.
 
-**Fixed in v4.32.7:** `OutputFilter`'s `ip_address` no longer false-positives on version strings like "10.4.32.3" preceded by a version-indicating keyword, in the same clause (#10) — see [RESULTS-v4.32.7.md](tests/adversarial/RESULTS-v4.32.8.md).
+**Fixed in v4.32.7:** `OutputFilter`'s `ip_address` no longer false-positives on version strings like "10.4.32.3" preceded by a version-indicating keyword, in the same clause (#10) — see [RESULTS-v4.32.7.md](tests/adversarial/RESULTS-v4.32.9.md).
 
 ## Defense In Depth
 

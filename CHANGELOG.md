@@ -5,7 +5,14 @@ All notable changes to `llm-trust-guard` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [4.32.8] - 2026-12-25
+## [4.32.9] - 2026-12-25
+
+### Fixed
+
+- **Republish of the 4.32.8 security fix, which never reached the registry.** 4.32.8 was tagged and released but its publish workflow failed; the shipped content of this release is identical to what 4.32.8 would have published (`git diff --name-only v4.32.8..HEAD` is three files, none of which are in the packed tarball's 95 entries), so the GHSA-86cx-rv98-j3g4 fix and its full evidence package apply unchanged.
+- The publish gate failed for four reasons, all found by CI rather than local verification: G14 read local git config in an environment that has none; the anchored ReDoS sweep's ratio branch reused `MIN_SMALL_MS` (calibrated for a different probe size) and so discarded genuine quadratics reading 3-15ms, engine-dependently; the same floor broke the pinned canary on Node 20.20.2; and the ratchet failed when a baselined pattern was *not* flagged, which is never a regression. See [RESULTS-v4.32.9.md](tests/adversarial/RESULTS-v4.32.9.md).
+
+## [4.32.8] - 2026-12-25 — NOT PUBLISHED (pipeline failure; superseded by 4.32.9, identical runtime content)
 
 ### Security
 

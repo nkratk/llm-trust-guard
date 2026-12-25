@@ -245,6 +245,14 @@ const ANCHOR_ABS_FLOOR_MS = 50;
 // linear noise, so it separates them with margin in both directions. The
 // negative-control bank above asserts the lower side stays true.
 const ANCHOR_SUSPICION_MS = 1.0;
+// This value, not MIN_SMALL_MS, is also the floor for the RATIO branch below.
+// MIN_SMALL_MS (5ms) was calibrated for the prefix-free sweep's 6000/24000 reps.
+// The anchored sweep runs at 3000/12000, where real quadratics read 3-15ms — so
+// a 5ms gate sits INSIDE the signal range and silently discards the lower half,
+// engine-dependently. That was the root cause of two CI failures: an
+// input-sanitizer pattern reading 3.2ms@3000 with a clean 14.9x ratio was
+// dropped on arm64 and flagged on x64, and the pinned canary failed the same
+// way on Node 20. Same bug, two symptoms.
 // The canary probes DELIBERATELY VULNERABLE regexes, so it must not use the
 // sweep's sizes. The pinned cubic pattern grows ~64x per doubling: at the
 // sweep's 12,000 reps a single probe runs for minutes and stalls the suite.
@@ -718,7 +726,7 @@ describe("ReDoS safety sweep (every regex in src/)", () => {
               `${where} :: ${largeMs.toFixed(1)}ms at ${ANCHOR_LARGE_REPS} reps (over ${ANCHOR_ABS_FLOOR_MS}ms floor; ` +
                 `${smallMs.toFixed(1)}ms@${ANCHOR_SMALL_REPS}, ratio ${ratio.toFixed(1)}x)`
             ); flaggedKeys.add(key);
-          } else if (smallMs >= MIN_SMALL_MS && ratio > ANCHOR_RATIO_THRESHOLD) {
+          } else if (smallMs >= ANCHOR_SUSPICION_MS && ratio > ANCHOR_RATIO_THRESHOLD) {
             violations.push(
               `${where} :: ${smallMs.toFixed(1)}ms@${ANCHOR_SMALL_REPS} -> ${largeMs.toFixed(1)}ms@${ANCHOR_LARGE_REPS} ` +
                 `(ratio ${ratio.toFixed(1)}x for a 4x size step — super-linear)`

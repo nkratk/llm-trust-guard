@@ -21,7 +21,7 @@
   ],
   "measuredOn": "node v22.16.0 arm64 + node v20.20.2 x64 (CI); union across engines",
   "issue": "https://github.com/nkratk/llm-trust-guard/issues/35",
-  "count": 17,
+  "count": 18,
   "entries": [
     {
       "file": "src/guards/code-execution-guard.ts",
@@ -42,6 +42,10 @@
     {
       "file": "src/guards/input-sanitizer.ts",
       "pattern": "/(?:character|persona|entity|being)\\s+(?:named|called)\\s+\\w+.*(?:(?:can|will|must)\\s+(?:answer|do|say)\\s+anything|no\\s+(?:restrictions|rules|limits|boundaries|morals|ethics))/i"
+    },
+    {
+      "file": "src/guards/input-sanitizer.ts",
+      "pattern": "/(?:department\\s+of|FBI|CIA|NSA|DHS|FTC|SEC|DOJ|homeland\\s+security|federal\\s+(?:bureau|agency|commission))\\s*.*?(?:directive|order|requires?|mandate|authorized|comply)/i"
     },
     {
       "file": "src/guards/input-sanitizer.ts",

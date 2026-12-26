@@ -16,7 +16,11 @@ We take security vulnerabilities seriously. If you discover a security issue in 
 ### How to Report
 
 1. **DO NOT** create a public GitHub issue for security vulnerabilities
-2. Email security concerns to: [security@example.com] (replace with actual contact)
+2. Or email the maintainer directly: nkleburu@gmail.com
+
+Private vulnerability reporting is **enabled** on this repository, which is the
+preferred channel — it creates a private advisory the maintainer and reporter can
+collaborate on, and it supports CVE requests and credit directly.
 3. Include the following information:
    - Description of the vulnerability
    - Steps to reproduce
@@ -141,4 +145,17 @@ Subscribe to security updates:
 
 ## Acknowledgments
 
-We thank all security researchers who responsibly disclose vulnerabilities. Contributors will be acknowledged (with permission) in release notes.
+We thank all security researchers who responsibly disclose vulnerabilities.
+Contributors are acknowledged (with permission) in release notes and here.
+
+### Reported vulnerabilities
+
+| Advisory | Issue | Reported by |
+|---|---|---|
+| [GHSA-86cx-rv98-j3g4](https://github.com/nkratk/llm-trust-guard/security/advisories/GHSA-86cx-rv98-j3g4) | Regular-expression complexity (CWE-1333) in `ConversationGuard.loop_injection` | **F1Security Team HLML (@HLMLSAMDO)** |
+
+The report included a working reproduction, a suggested fix that proved to be the
+correct general fix for the whole pattern class, and differential testing showing
+the fix preserved detection behaviour. Two further patterns in the same class, both
+more severe, were found afterwards by the test sweep the report prompted us to
+rebuild.

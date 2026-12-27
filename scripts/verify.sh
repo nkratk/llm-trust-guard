@@ -106,6 +106,12 @@ gate "G8 results doc present" bash -c '
   echo "  expecting $f"
   test -f "$f"'
 
+# ── G15: shipped documentation — README.md is part of the published artifact.
+# v4.32.9 shipped a README describing its own security fix as "Unreleased",
+# because the README was finalised after the release was cut. Nothing checked
+# the content of a file that npm renders on the package page.
+gate "G15 shipped docs (README version claims)" bash scripts/check-shipped-docs.sh
+
 # ── G10: freshness — research re-check cadence not lapsed (date-only, no network).
 # The weekly freshness workflow does the active link/standards re-scan.
 gate "G10 freshness (re-check cadence)" python3 scripts/check-freshness.py

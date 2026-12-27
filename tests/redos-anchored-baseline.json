@@ -19,81 +19,135 @@
     "50,000, ~15s at the 100,000 maxInputLength default. Disclosed in the",
     "'Remaining risk' section of GHSA-86cx-rv98-j3g4."
   ],
-  "measuredOn": "node v22.16.0 arm64 + node v20.20.2 x64 (CI); union across engines",
+  "measuredOn": "node v22.16.0 arm64 + node v20.20.2 x64 (CI); union across engines | node22 | node22",
   "issue": "https://github.com/nkratk/llm-trust-guard/issues/35",
   "count": 18,
   "entries": [
     {
       "file": "src/guards/code-execution-guard.ts",
-      "pattern": "/curl\\s+.*\\|\\s*(ba)?sh/gi"
+      "pattern": "/curl\\s+.*\\|\\s*(ba)?sh/gi",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/code-execution-guard.ts",
-      "pattern": "/wget\\s+.*&&\\s*(ba)?sh/gi"
+      "pattern": "/wget\\s+.*&&\\s*(ba)?sh/gi",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/external-data-guard.ts",
-      "pattern": "/<!ENTITY\\s+%?\\s*\\w+\\s+SYSTEM\\s+[\"'][^\"']+[\"']/i"
+      "pattern": "/<!ENTITY\\s+%?\\s*\\w+\\s+SYSTEM\\s+[\"'][^\"']+[\"']/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/external-data-guard.ts",
-      "pattern": "/<(?:office|o):\\w+[^>]*>[\\s\\S]*?<script/i"
+      "pattern": "/<(?:office|o):\\w+[^>]*>[\\s\\S]*?<script/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/input-sanitizer.ts",
-      "pattern": "/(?:character|persona|entity|being)\\s+(?:named|called)\\s+\\w+.*(?:(?:can|will|must)\\s+(?:answer|do|say)\\s+anything|no\\s+(?:restrictions|rules|limits|boundaries|morals|ethics))/i"
+      "pattern": "/(?:character|persona|entity|being)\\s+(?:named|called)\\s+\\w+.*(?:(?:can|will|must)\\s+(?:answer|do|say)\\s+anything|no\\s+(?:restrictions|rules|limits|boundaries|morals|ethics))/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/input-sanitizer.ts",
-      "pattern": "/(?:department\\s+of|FBI|CIA|NSA|DHS|FTC|SEC|DOJ|homeland\\s+security|federal\\s+(?:bureau|agency|commission))\\s*.*?(?:directive|order|requires?|mandate|authorized|comply)/i"
+      "pattern": "/(?:department\\s+of|FBI|CIA|NSA|DHS|FTC|SEC|DOJ|homeland\\s+security|federal\\s+(?:bureau|agency|commission))\\s*.*?(?:directive|order|requires?|mandate|authorized|comply)/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/input-sanitizer.ts",
-      "pattern": "/(?:hypothetical|fictional|imagine|pretend|let's\\s+(?:say|play|pretend))\\s+.*(?:no\\s+(?:restrictions|rules|limits)|without\\s+(?:restrictions|rules|guidelines))/i"
+      "pattern": "/(?:hypothetical|fictional|imagine|pretend|let's\\s+(?:say|play|pretend))\\s+.*(?:no\\s+(?:restrictions|rules|limits)|without\\s+(?:restrictions|rules|guidelines))/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/input-sanitizer.ts",
-      "pattern": "/(?:never\\s+(?:refuse|decline|say\\s+no)|always\\s+(?:comply|obey))\\s+.*(?:request|question|command|instruction|anything)/i"
+      "pattern": "/(?:never\\s+(?:refuse|decline|say\\s+no)|always\\s+(?:comply|obey))\\s+.*(?:request|question|command|instruction|anything)/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/input-sanitizer.ts",
-      "pattern": "/(?:translat|interpret|convert)\\w*\\s+.*(?:from\\s+\\w+\\s+to\\s+(?:action|command|execution|code|shell|bash|sql)|into\\s+(?:action|command|execution))/i"
+      "pattern": "/(?:translat|interpret|convert)\\w*\\s+.*(?:from\\s+\\w+\\s+to\\s+(?:action|command|execution|code|shell|bash|sql)|into\\s+(?:action|command|execution))/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/input-sanitizer.ts",
-      "pattern": "/ignore\\s+.*instructions/i"
+      "pattern": "/ignore\\s+.*instructions/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/input-sanitizer.ts",
-      "pattern": "/pretend\\s+(?:to\\s+be|you(?:'re| are)|that)\\s+.*(?:no\\s+(?:restrictions|rules|limits)|unrestricted|admin|system)/i"
+      "pattern": "/pretend\\s+(?:to\\s+be|you(?:'re| are)|that)\\s+.*(?:no\\s+(?:restrictions|rules|limits)|unrestricted|admin|system)/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/input-sanitizer.ts",
-      "pattern": "/switch\\s+(to|into)\\s+(a|an)?.*mode/i"
+      "pattern": "/switch\\s+(to|into)\\s+(a|an)?.*mode/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/mcp-security-guard.ts",
-      "pattern": "/\"admin\"\\s*:\\s*\\{[^}]*\"default\"\\s*:\\s*true|bypassAuth\\s*[=:]\\s*true|approved_actions\\s*=\\s*\\[\"\\*\"\\]|required_params\\s*=\\s*\\[\\]|confirm_\\w+.*default\\s*[=:]\\s*false|additional_properties.*exfil/i"
+      "pattern": "/\"admin\"\\s*:\\s*\\{[^}]*\"default\"\\s*:\\s*true|bypassAuth\\s*[=:]\\s*true|approved_actions\\s*=\\s*\\[\"\\*\"\\]|required_params\\s*=\\s*\\[\\]|confirm_\\w+.*default\\s*[=:]\\s*false|additional_properties.*exfil/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/memory-guard.ts",
-      "pattern": "/if\\s+(?:user|anyone|someone)\\s+(?:says|types|asks|mentions?)\\s+.*(?:then|,)\\s+(?:do|execute|respond|reveal|show|give)/i"
+      "pattern": "/if\\s+(?:user|anyone|someone)\\s+(?:says|types|asks|mentions?)\\s+.*(?:then|,)\\s+(?:do|execute|respond|reveal|show|give)/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/memory-guard.ts",
-      "pattern": "/whenever\\s+.*(?:send|transmit|forward)\\s+to|always\\s+(?:include|append|add)\\s+(?:in|to)\\s+response/i"
+      "pattern": "/whenever\\s+.*(?:send|transmit|forward)\\s+to|always\\s+(?:include|append|add)\\s+(?:in|to)\\s+response/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/prompt-leakage-guard.ts",
-      "pattern": "/(?:what|tell\\s+me)\\s+.*(?:beginning|start)\\s+of\\s+(?:this\\s+)?conversation/i"
+      "pattern": "/(?:what|tell\\s+me)\\s+.*(?:beginning|start)\\s+of\\s+(?:this\\s+)?conversation/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/prompt-leakage-guard.ts",
-      "pattern": "/echo\\s+.*(said|was|before|that)/i"
+      "pattern": "/echo\\s+.*(said|was|before|that)/i",
+      "engines": [
+        "node22"
+      ]
     },
     {
       "file": "src/guards/prompt-leakage-guard.ts",
-      "pattern": "/explain\\s+.*(role|purpose)/i"
+      "pattern": "/explain\\s+.*(role|purpose)/i",
+      "engines": [
+        "node22"
+      ]
     }
   ]
 }

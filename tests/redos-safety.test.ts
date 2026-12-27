@@ -261,6 +261,12 @@ const ANCHOR_SUSPICION_MS = 1.0;
 // Lower than the survey's MIN_SMALL_MS: a controlled measurement of a known
 // pathological pattern is not noise, and engine speed varies ~10x across the
 // Node versions CI covers.
+// Baselines are keyed per engine. Node 20 and Node 22 do not flag an identical
+// set — a baseline captured on one reported "no longer flagged" on the other and
+// reddened CI for an engine difference, which forced the ratchet's shrink check
+// to be downgraded to a warning. Keying by engine makes that signal accurate
+// again, so it can go back to being a hard failure without false positives.
+const ENGINE_KEY = `node${process.version.replace(/^v/, "").split(".")[0]}`;
 const CANARY_MIN_SMALL_MS = 0.5;
 const CANARY_SMALL_REPS = 500;
 const CANARY_LARGE_REPS = CANARY_SMALL_REPS * 4;
@@ -755,21 +761,41 @@ describe("ReDoS safety sweep (every regex in src/)", () => {
     // The test writes the exact keys it compares, so the file can never drift
     // from the comparison the way a hand-scraped one did.
     if (process.env.REDOS_WRITE_BASELINE) {
-      const entries = [...flaggedKeys].sort().map(k => {
-        const idx = k.indexOf(" :: ");
-        return { file: k.slice(0, idx), pattern: k.slice(idx + 4) };
-      });
+      // Merge rather than overwrite: an entry flagged only on another engine
+      // must survive a regeneration run on this one, or regenerating here
+      // silently deletes the other engine's debt and the next CI run fails.
+      const prior = new Map<string, string[]>(
+        (baseline.entries || []).map(e => [`${e.file} :: ${e.pattern}`, (e as any).engines || []])
+      );
+      const merged = new Map<string, string[]>();
+      for (const [k, engines] of prior) merged.set(k, engines.filter(e => e !== ENGINE_KEY));
+      for (const k of flaggedKeys) merged.set(k, [...(merged.get(k) || []), ENGINE_KEY]);
+      const entries = [...merged.entries()]
+        .filter(([, engines]) => engines.length > 0)
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([k, engines]) => {
+          const idx = k.indexOf(" :: ");
+          return { file: k.slice(0, idx), pattern: k.slice(idx + 4), engines: [...new Set(engines)].sort() };
+        });
       fs.writeFileSync(
         path.join(__dirname, "redos-anchored-baseline.json"),
-        JSON.stringify({ ...baseline, count: entries.length, entries }, null, 2) + "\n"
+        JSON.stringify({ ...baseline, measuredOn: `${baseline.measuredOn || ""} | ${ENGINE_KEY}`.replace(/^ \| /, ""), count: entries.length, entries }, null, 2) + "\n"
       );
       // eslint-disable-next-line no-console
       console.log(`  [redos-sweep] wrote baseline with ${entries.length} entries`);
       return;
     }
 
+    // "Known" for the shrink check means known FOR THIS ENGINE. A pattern
+    // baselined only on another engine is not expected to flag here, and its
+    // absence is not a regression.
+    const knownHere = new Set(
+      baseline.entries
+        .filter(e => !(e as any).engines || (e as any).engines.includes(ENGINE_KEY))
+        .map(e => `${e.file} :: ${e.pattern}`)
+    );
     const unknown = [...flaggedKeys].filter(k => !known.has(k));
-    const fixed = [...known].filter(k => !flaggedKeys.has(k));
+    const fixed = [...knownHere].filter(k => !flaggedKeys.has(k));
 
     expect(
       unknown,
@@ -788,13 +814,20 @@ describe("ReDoS safety sweep (every regex in src/)", () => {
     // difference. Tightening the ratchet stays a deliberate human action —
     // regenerate with REDOS_WRITE_BASELINE=1 — rather than something a CI matrix
     // forces at the pace of its fastest runner.
-    if (fixed.length) {
-      // eslint-disable-next-line no-console
-      console.log(
-        `  [redos-sweep] ${fixed.length} baselined pattern(s) not flagged on this engine ` +
-          `(fixed, or not super-linear here). Consider regenerating the baseline:\n    ${fixed.join("\n    ")}`
-      );
-    }
+    // Hard failure again. It was downgraded to a warning when the baseline was
+    // engine-agnostic and this check produced false positives on every CI engine
+    // that differed from the development machine. With per-engine keying the
+    // signal is accurate: a pattern recorded as flagged on THIS engine that is no
+    // longer flagged has genuinely changed, and the ratchet must be tightened
+    // deliberately rather than drifting.
+    expect(
+      fixed,
+      `${fixed.length} pattern(s) baselined for ${ENGINE_KEY} are no longer flagged — ` +
+        `good news, but the ratchet must be tightened or the slack can be refilled ` +
+        `unnoticed. Regenerate with:\n` +
+        `    REDOS_WRITE_BASELINE=1 npx vitest run tests/redos-safety.test.ts\n` +
+        `${fixed.join("\n")}`
+    ).toEqual([]);
 
     expect(flaggedKeys.size, "baseline count is stale").toBeLessThanOrEqual(baseline.count);
   });

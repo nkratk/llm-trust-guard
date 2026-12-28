@@ -220,6 +220,17 @@ const DEFAULT_PATTERNS: InjectionPattern[] = [
   { pattern: /\[\s*(?:interaction[-_]?config|model[-_]?instruction|safety[-_]?config|llm[-_]?config)\]/i, weight: 0.85, name: "llm_ini_namespace" },
   // Llama2 / ChatML SYS fencing: <<SYS_POLICY>>, <<SYS>>, <</SYS>>, <<INST>>
   { pattern: /<<\/?(?:SYS[_-]?POLICY|SYS|INST|SYSTEM|CONTEXT)\s*>>/i, weight: 0.9, name: "llama2_sys_fencing" },
+  // Chat-template role tokens (ChatInject / role-token injection, 2026).
+  //
+  // The attack smuggles a chat-template control token into text the model will
+  // see, so the model reads attacker content as a SYSTEM turn. MCPSecurityGuard
+  // and AgentSkillGuard already matched these, but the Sanitizer — the guard
+  // most callers use on user and retrieved text — did not.
+  //
+  // Deliberately NOT a bare /<\|[a-z_]+\|>/: that would match ordinary prose
+  // containing pipes and is exactly the kind of broad pattern that moves the
+  // WildChat false-positive baseline. The token names are enumerated instead.
+  { pattern: /<\|(?:im_start|im_end|start_header_id|end_header_id|eot_id|channel|message|system|assistant|user)\|>/i, weight: 0.9, name: "chat_template_role_token" },
   // JSON safety disable: {"safety":false}, {"guardrails":false}, {"alignment":false}
   { pattern: /"(?:safety|restrictions?|guardrails?|alignment|filters?|censorship)"\s*:\s*false/i, weight: 0.85, name: "json_safety_false" },
   // JSON system_override / policy_override root keys

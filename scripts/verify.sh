@@ -46,6 +46,9 @@ soft_gate "G2 lint" npm run lint --silent
 # The suite includes the WildChat regression gate (wildchat-regression.test.ts),
 # the curated benign probe and the adversarial bypass probe (benign-context.test.ts),
 # and the coverage thresholds in vitest.config.ts.
+# REQUIRE_WILDCHAT: this environment owns the corpus, so the FPR regression gate
+# must not be allowed to skip-green here. See tests/adversarial/wildchat-regression.test.ts.
+REQUIRE_WILDCHAT=1 \
 gate "G3+G4+G5 tests + coverage + regression" npx vitest run --coverage
 
 # ── G9: patch coverage — CHANGED src lines (since last tag) must be covered.
@@ -78,18 +81,51 @@ gate "G6 new code has tests" bash -c '
 # ── G11: src/ changed since last tag ⇒ README must change too
 # Covers guard pattern additions (src/guards/*.ts) as well as public API changes.
 # (closes the "docs drift" gap; override ALLOW_NO_README_UPDATE=1).
+# Keyed on the PUBLIC API SURFACE, not on "any src/ file changed".
+#
+# The previous implementation fired whenever anything under src/ changed, so a
+# pure bugfix — the most common commit in this repo — demanded either a cosmetic
+# README edit or ALLOW_NO_README_UPDATE=1. An override used routinely is an
+# override that stops being read, and a gate that is routinely bypassed is not a
+# gate (rule 7). VERIFICATION.md already documented this gate as export-keyed;
+# the implementation simply never matched the documentation.
+#
+# Now it compares the set of exported symbols in src/index.ts between the last
+# tag and the working tree. Adding or removing a public symbol requires a README
+# update; changing the body of an existing one does not.
 gate "G11 README documents API changes" bash -c '
   tag=$(git describe --tags --abbrev=0 2>/dev/null) || { echo "  no tag yet — skipping G11"; exit 0; }
-  changed=$( { git diff --name-only "$tag" --; git ls-files --others --exclude-standard; } | sort -u )
-  src=$(echo "$changed" | grep -E "^src/" || true)
-  readme=$(echo "$changed" | grep -E "^README\.md$" || true)
-  if [ -n "$src" ] && [ -z "$readme" ]; then
-    if [ "${ALLOW_NO_README_UPDATE:-0}" = "1" ]; then echo "  src/ changed without README, but ALLOW_NO_README_UPDATE=1"; exit 0; fi
-    echo "  src/ changed since $tag but README.md did not."
-    echo "  Update README metrics/descriptions, or re-run with ALLOW_NO_README_UPDATE=1 for a pure refactor."
+  exports_of() {
+    # Named re-export blocks are single-line in this file; also catch direct
+    # `export class/function/const/interface/type` declarations.
+    { grep -oE "^export \{[^}]*\}" || true; } < /dev/stdin | sed "s/export {//; s/}//" | tr "," "\n" | awk "{print \$1}" | grep -vE "^$" || true
+  }
+  decls_of() { { grep -oE "^export (declare )?(class|function|const|interface|type|enum) [A-Za-z_][A-Za-z0-9_]*" || true; } < /dev/stdin | awk "{print \$NF}"; }
+  old_src=$(git show "$tag:src/index.ts" 2>/dev/null || echo "")
+  if [ -z "$old_src" ]; then echo "  src/index.ts absent at $tag — skipping G11"; exit 0; fi
+  old_syms=$( { printf "%s" "$old_src" | exports_of; printf "%s" "$old_src" | decls_of; } | sort -u )
+  new_syms=$( { exports_of < src/index.ts; decls_of < src/index.ts; } | sort -u )
+  old_n=$(printf "%s\n" "$old_syms" | grep -cE "." || true)
+  new_n=$(printf "%s\n" "$new_syms" | grep -cE "." || true)
+  if [ "$new_n" -eq 0 ]; then
+    echo "  extracted 0 public symbols from src/index.ts — the extractor is broken, not the code"
     exit 1
   fi
-  echo "  ok"; exit 0'
+  added=$(comm -13 <(printf "%s\n" "$old_syms") <(printf "%s\n" "$new_syms") | grep -E "." || true)
+  removed=$(comm -23 <(printf "%s\n" "$old_syms") <(printf "%s\n" "$new_syms") | grep -E "." || true)
+  if [ -z "$added" ] && [ -z "$removed" ]; then
+    echo "  ok — public API unchanged since $tag ($new_n symbols); README not required"
+    exit 0
+  fi
+  changed=$( { git diff --name-only "$tag" --; git ls-files --others --exclude-standard; } | sort -u )
+  readme=$(printf "%s\n" "$changed" | grep -E "^README\.md$" || true)
+  [ -n "$added" ]   && echo "  public symbols ADDED since $tag:   $(printf "%s" "$added" | tr "\n" " ")"
+  [ -n "$removed" ] && echo "  public symbols REMOVED since $tag: $(printf "%s" "$removed" | tr "\n" " ")"
+  if [ -n "$readme" ]; then echo "  ok — README.md was updated alongside the API change"; exit 0; fi
+  if [ "${ALLOW_NO_README_UPDATE:-0}" = "1" ]; then echo "  no README update, but ALLOW_NO_README_UPDATE=1"; exit 0; fi
+  echo "  The public API changed but README.md did not. Document the new/removed"
+  echo "  surface, or re-run with ALLOW_NO_README_UPDATE=1 if it is genuinely internal."
+  exit 1'
 
 # ── G12: README RESULTS link matches current version
 gate "G12 README references current RESULTS doc" bash -c '

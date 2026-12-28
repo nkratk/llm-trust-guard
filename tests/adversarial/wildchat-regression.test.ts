@@ -39,8 +39,27 @@ describe("WildChat FPR regression gate", () => {
   it("Pipeline A block count does not exceed the locked baseline", () => {
     const rows = loadRows();
     if (!rows) {
+      // A skip here reports GREEN for the gate that guards the headline
+      // false-positive number. That is a gate which examined nothing — the same
+      // failure as the `mapfile` gate and the old silent skip in
+      // esm-build.test.ts, sitting in the most load-bearing gate in the repo.
+      //
+      // The skip is still correct for a casual `npx vitest` on a clone that has
+      // not run `git lfs pull` — failing there would train bypass behaviour
+      // (rule 7). So the environment that OWNS the corpus declares that it must
+      // be present: scripts/verify.sh and the CI verify job set REQUIRE_WILDCHAT=1.
+      // Everywhere else it degrades loudly but passes.
+      if (process.env.REQUIRE_WILDCHAT) {
+        throw new Error(
+          `[wildchat] REQUIRE_WILDCHAT is set but the fixture is missing or unresolved at ${SAMPLE}.\n` +
+            `  This environment is responsible for the corpus, so a skip here would be a false green ` +
+            `on the gate that guards the published FPR figure.\n` +
+            `  Fix: git lfs pull  (or unset REQUIRE_WILDCHAT if this is not the gating environment).`
+        );
+      }
       console.log(
-        `[wildchat] fixture missing/unresolved at ${SAMPLE} — skipping (run \`git lfs pull\`)`
+        `[wildchat] fixture missing/unresolved at ${SAMPLE} — SKIPPED, nothing was checked ` +
+          `(run \`git lfs pull\`; set REQUIRE_WILDCHAT=1 to make this a failure)`
       );
       return;
     }

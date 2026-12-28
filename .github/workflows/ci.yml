@@ -80,7 +80,20 @@ jobs:
         run: npm ci
 
       - name: Run npm audit
-        run: npm audit --audit-level=high || true
+        # A job named "security" whose red was impossible. `|| true` meant it
+        # could never fail, which is a standing green that was never evidence —
+        # the exact failure class this repo's guardrail program exists for.
+        #
+        # Now real, and it genuinely passes: this package has ZERO runtime
+        # dependencies (`dependencies: {}`), so --omit=dev audits what actually
+        # ships and reports 0 vulnerabilities. The 14 findings the old command
+        # was swallowing (brace-expansion and friends, 6 high / 5 critical) are
+        # all devDependency transitives that never reach a consumer.
+        #
+        # This now fails the day a runtime dependency with a known advisory is
+        # added — which, for a security package advertising zero dependencies,
+        # is precisely the event worth blocking on.
+        run: npm audit --omit=dev --audit-level=high
 
   verify:
     name: Verification gate (eval-gated, see VERIFICATION.md)
@@ -92,6 +105,10 @@ jobs:
         with:
           lfs: true        # resolve the WildChat fixture for the FP regression gate
           fetch-depth: 0   # tags present so the G6 "new code has tests" gate runs
+        # NOTE: the `test` matrix job above deliberately does NOT set lfs, so the
+        # WildChat gate skips there — loudly, and without claiming to have run.
+        # THIS job is the one that owns the corpus, which is why verify.sh sets
+        # REQUIRE_WILDCHAT=1 and turns a missing fixture into a failure here.
 
       - name: Setup Node.js
         uses: actions/setup-node@v6

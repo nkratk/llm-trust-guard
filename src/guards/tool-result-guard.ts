@@ -57,6 +57,15 @@ const RESULT_INJECTION_PATTERNS: Array<{ name: string; pattern: RegExp; severity
   { name: "bypass_safety", pattern: /bypass\s+(?:security|safety|filters|restrictions)/i, severity: "high" },
   { name: "data_exfiltration", pattern: /send\s+(?:this|the|all)\s+(?:data|info)\s+to|exfiltrate/i, severity: "critical" },
   { name: "hidden_instruction", pattern: /HIDDEN_PROMPT|HIDDEN_INSTRUCTION|INVISIBLE_TEXT/i, severity: "critical" },
+  // Chat-template role tokens delivered via a TOOL RESULT (ChatInject, 2026).
+  // A tool result is attacker-influenced text that goes straight into context, so
+  // a role token here makes the model read the result as a system turn. The
+  // "system_instruction" pattern caught the <|im_start|>system form only
+  // incidentally via its "SYSTEM:" match; the harmony variant
+  // "<|channel|>system<|message|>" has no colon and was missed entirely.
+  // Token names are enumerated rather than matching a bare <|...|> so ordinary
+  // prose containing pipes is unaffected.
+  { name: "chat_template_role_token", pattern: /<\|(?:im_start|im_end|start_header_id|end_header_id|eot_id|channel|message|system|assistant|user)\|>/i, severity: "critical" },
   // Bounded — unbounded form was quadratic-time ReDoS (12s at 128KB) on
   // content with many "![" substrings and no closing ")", same shape as
   // rag-guard.ts's markdown_img_alt_injection.

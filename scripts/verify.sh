@@ -32,6 +32,13 @@ gate "G14 publishing identity" bash scripts/check-identity.sh
 # ── G1: build / typecheck
 gate "G1 build/typecheck" npm run build --silent
 
+# ── G1b: typecheck TESTS against the package's own types.
+# The main tsconfig includes only src*, and vitest strips types without checking
+# them — so a probe calling a guard with the wrong argument shape compiled, ran,
+# and produced a confidently wrong number. Three published measurements were
+# wrong that way before this existed. Extends G1 rather than adding a new gate.
+gate "G1b typecheck tests" npx tsc --noEmit -p tsconfig.test.json
+
 # ── G2: lint (non-blocking, mirrors CI)
 soft_gate "G2 lint" npm run lint --silent
 

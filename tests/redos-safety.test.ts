@@ -754,7 +754,7 @@ describe("ReDoS safety sweep (every regex in src/)", () => {
     // the baseline is the normal path; adding one is a deliberate act.
     const baseline = JSON.parse(
       fs.readFileSync(path.join(__dirname, "redos-anchored-baseline.json"), "utf8")
-    ) as { count: number; entries: Array<{ file: string; pattern: string }> };
+    ) as { count: number; measuredOn?: string; entries: Array<{ file: string; pattern: string; engines?: string[] }> };
     const known = new Set(baseline.entries.map(e => `${e.file} :: ${e.pattern}`));
 
     // Regenerate with: REDOS_WRITE_BASELINE=1 npx vitest run tests/redos-safety.test.ts

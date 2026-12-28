@@ -83,7 +83,11 @@ function runGuard(guardName: string, payload: string): boolean {
       return blocked(new g.ExternalDataGuard().validate(payload));
 
     case "PolicyGate": {
-      const pg = new g.PolicyGate({ allowedTools: ["read_profile", "search"] }) as any;
+      // NOTE: `allowedTools` is not a PolicyGateConfig property (it belongs to
+      // MCPSecurityGuard), so this option has always been silently ignored here.
+      // Preserved verbatim rather than "fixed", because changing it would change
+      // what this parity test exercises — tracked separately.
+      const pg = new g.PolicyGate({ allowedTools: ["read_profile", "search"] } as any) as any;
       // Block: tool requires admin role; session is user role → blocked
       // Pass:  tool has no role restriction → allowed
       const isBlocked = payload === "delete_all_users";
@@ -259,7 +263,7 @@ function runGuard(guardName: string, payload: string): boolean {
     }
 
     case "ToolRegistry": {
-      const tr = new g.ToolRegistry({ tools: [{ name: "search", description: "web search", parameters: {}, roles: ["user"] }], strictMatching: true }) as any;
+      const tr = new g.ToolRegistry({ tools: [{ name: "search", description: "web search", parameters: {}, roles: ["user"] }], strictMatching: true } as any) as any;
       return blocked(tr.check(payload, "user", "req1"));
     }
 

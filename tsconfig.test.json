@@ -1,0 +1,20 @@
+{
+  // Typechecks tests/ against the package's own types.
+  //
+  // The main tsconfig deliberately includes only `src*` and pins rootDir there,
+  // because tests must not be compiled into dist. The consequence, discovered
+  // when a probe suite was added to stop wrong-signature measurements: vitest
+  // transpiles via esbuild and strips types WITHOUT checking them, so a test
+  // calling a guard with the wrong argument shape compiled, ran, and produced a
+  // confidently wrong number — exactly the failure the probes exist to prevent.
+  //
+  // rootDir is widened to the repo root and noEmit set, so this config can only
+  // ever check, never build.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": ".",
+    "types": ["node", "vitest/globals"]
+  },
+  "include": ["src/**/*", "tests/**/*"]
+}

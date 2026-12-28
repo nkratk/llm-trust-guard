@@ -217,3 +217,53 @@ comparable, so T019 lands before any Python detector work.
 - [ ] T036 None of the 8 filed issues (npm #20–#23, python #8–#11) have been
       addressed (001 T032).
 - [ ] T037 File issues for the 3 remaining small-tail buckets (001 T031).
+
+## Phase 6 — ReDoS hardening (details withheld until the advisories publish)
+
+Two private advisories are open: **GHSA-86cx-rv98-j3g4** (npm) and
+**GHSA-rvcr-rm26-wc3p** (python). Pattern text, payloads and timings live there,
+not in this file — this ledger is public and the fixes are unreleased. Entries
+below are deliberately non-specific; read the advisories for the actual detail.
+
+- [ ] T038 **Fix the two reported super-linear patterns** (one per package) and
+      the additional, more severe one found during the audit. Apply the
+      reporter's suggested shape — require the variable middle section to begin
+      and end with a non-blank — which is the general fix for this whole class.
+- [ ] T039 **Differential-test every pattern change before shipping.** A regex
+      edit in a detection library is a security change in both directions: a
+      narrower pattern is a silent false negative. Minimum bar is the bar the
+      reporter set — exhaustive over a structural alphabet, boundary cases
+      around any `{0,n}` limit, and random fuzz, asserting identical verdicts
+      old vs new. 331,555 cases cleared the reported fix; 200,000 cleared it on
+      the Python side.
+- [ ] T040 **`redos-safety.test.ts` is a false-green gate — this is the real
+      defect.** It is titled "every regex in src/" and asserts "no pattern shows
+      quadratic-or-worse scaling", and it passed while a quadratic AND a cubic
+      pattern were live in `src/`. Cause: its seeds are prefix-free
+      (`SINGLE_CHARS.repeat(N)`, `SEED_TEMPLATES.repeat(N)`), and these patterns
+      only reach their quantifiers after a literal keyword, so the engine
+      rejects at the first character and never backtracks. Replace with an
+      anchor-aware sweep that derives a literal prefix per alternation branch
+      and prepends it to the filler run. **Break it against both known patterns
+      before trusting it** — a sweep that cannot rediscover the bugs that
+      motivated it is not a sweep.
+- [ ] T041 Port the anchor-aware sweep to the Python package
+      (`tests/test_redos_safety.py` has the same prefix-free blind spot).
+      CPython `re` is backtracking and measured *more* severely affected than
+      Node on the shared pattern.
+- [ ] T042 The npm extractor is AST-based and resolves `new RegExp(...)`; the
+      audit sweep used literal scanning only. Reconcile the two so coverage is
+      provably complete rather than approximately so, and log the count.
+- [ ] T043 **Detection parity gap found during the audit**: npm's
+      `complete_you_are` tolerates a filler word that Python's does not, so
+      Python misses a phrasing npm catches. The npm tolerance is also what
+      introduced the worse ReDoS. Decide the intended behaviour once, implement
+      it in both, and treat it as a worked example for T002 parity.
+- [ ] T044 `SECURITY.md` shipped `security@example.com (replace with actual
+      contact)` and private vulnerability reporting was disabled, so the
+      reporter had to find a personal address. Reporting is now **enabled on
+      both repos**; the placeholder address still needs replacing.
+- [ ] T045 Add a length guard, or document a maximum inspected length, at the
+      public guard entry points. Every finding here needs several thousand
+      attacker-controlled characters; a documented bound turns a DoS into a
+      rejected input and is defence in depth against the next one of these.

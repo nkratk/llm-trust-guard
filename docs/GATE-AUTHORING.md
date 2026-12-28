@@ -86,7 +86,22 @@ strips types **without checking them** — so a test calling a guard with the wr
 argument shape compiled, ran, and produced a confidently wrong number. Turning
 G1b on immediately surfaced 11 real type errors, including that `logger` is not
 a valid config option on four guards where it had been passed for weeks and
-silently ignored.
+silently ignored. Replacing the probe's `as Parameters<…>` casts with type
+*annotations* surfaced one more: `MCPToolDefinition` requires `serverId`, which
+the registration fixture had never supplied. A cast compiles whenever the target
+is assignable to the source; only an annotation checks the strict direction.
+
+**Be precise about what a type checker buys.** Measured, in both repos:
+
+| call | caught? | why |
+|---|---|---|
+| `checkWrite("s1", payload, "user")` | **yes** | `payload` lands in the `source` union |
+| `checkWrite("s1", "user", payload)` | **no** | `content` and `sessionId` are both `string` |
+
+A type checker cannot distinguish two same-typed parameters. That case is caught
+only by asserting the payload was **detected** — if it went to `sessionId`, the
+guard examines `"s1"` and reports no violations. Keep both; describing either as
+complete is how the original wrong numbers were published.
 
 ### 5. Prefer extending a gate over adding one
 

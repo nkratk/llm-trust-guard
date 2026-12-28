@@ -35,8 +35,21 @@ const probe = (fn: () => void): number => {
 };
 
 describe("probe: guard entry points are called with their real signatures", () => {
-  // If any call below is wrong-shaped, this file fails to COMPILE. That is the
-  // entire point — the failure arrives before a number does.
+  // TWO mechanisms protect these calls, and NEITHER IS SUFFICIENT ALONE. An
+  // earlier version of this comment claimed "if any call below is wrong-shaped,
+  // this file fails to COMPILE", which is false and was measured to be false:
+  //
+  //   checkWrite("s1", payload, "user")   -> COMPILE ERROR (payload lands in the
+  //                                          source union, TS2345)
+  //   checkWrite("s1", "user", payload)   -> COMPILES CLEANLY. content and
+  //                                          sessionId are both `string`, so
+  //                                          swapping them is type-correct.
+  //
+  // A type checker cannot distinguish two same-typed parameters. The second case
+  // is caught only by the `toContain(...)` detection assertions below: if the
+  // payload went to the sessionId parameter, the guard examines "s1" and reports
+  // no violations. KEEP THOSE ASSERTIONS — they are not decoration, they are the
+  // half of the protection the compiler cannot provide.
 
   it("MemoryGuard.checkWrite(content, source, sessionId)", () => {
     const g = new MemoryGuard({});

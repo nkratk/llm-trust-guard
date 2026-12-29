@@ -322,7 +322,11 @@ describe("InputSanitizer — chat-template role tokens (ChatInject, 2026)", () =
   // The benign cases are load-bearing, not padding. The obvious implementation
   // is a bare /<\|[a-z_]+\|>/, which matches ordinary prose containing pipes and
   // would move the WildChat false-positive baseline. Enumerating token names
-  // kept the measured FPR at exactly 494/10,000 — verified after this landed.
+  // keep it narrow. Note precisely what the FPR evidence is: the 10,000-prompt
+  // WildChat fixture contains ZERO rows with any of these tokens, so they cannot
+  // false-positive on it — the 494/10,000 baseline could not have moved either way.
+  // The gate's sensitivity was shown separately: a careless pattern such as
+  // /\bweather\b/i at weight 0.9 drives the count to 510 and fails the gate.
   const s = new InputSanitizer();
 
   it.each([

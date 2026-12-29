@@ -28,7 +28,7 @@ same thing:
 2. **CI** — `.github/workflows/ci.yml` runs the same script server-side, so it
    cannot be bypassed with `--no-verify`.
 
-## The eight gates
+## The gates
 
 | # | Gate | What it proves | The concern it answers |
 |---|------|----------------|------------------------|
@@ -41,8 +41,14 @@ same thing:
 | G7 | **CHANGELOG gate**: top version == `package.json` version | release is documented | **"consumers know what changed"** |
 | G8 | **Results gate**: `tests/adversarial/RESULTS-v<version>.md` exists | claims are published & reproducible | **"publish the basis for improvement claims"** |
 | G9 | **Patch coverage**: changed `src/` lines since last tag must be ≥80% covered (`diff-cover`) | new code is *actually* tested, not hidden behind old coverage | **"new changes should have test cases"** |
-| G10 | **Freshness cadence**: `freshness.json` `lastFullScan` / each `checkedAt` within `ttlDays` (180) — `scripts/check-freshness.py`, date-only/offline | staleness *blocks* a push instead of lingering | **"definitely verify freshness"** |
+| G10 | **Freshness cadence**: `freshness.json` `lastFullScan` / each `checkedAt` within its own `ttlDays` (global 180; 90 for the fast-moving topics), including a topic tracking the attack corpus itself — `scripts/check-freshness.py`, date-only/offline | staleness *blocks* a push instead of lingering | **"definitely verify freshness"** |
+| G1b | **Typecheck the tests** (`tsc -p tsconfig.test.json`) — the main `tsconfig.json` covers only `src*`, and vitest strips types *without checking them*, so a probe calling a guard with the wrong argument shape compiled and produced a confidently wrong number | reported numbers come from typechecked code | **"published figures are not guesses"** |
 | G11 | **README documents API changes**: `src/index.ts` exports changed since last tag ⇒ `README.md` changed too (override `ALLOW_NO_README_UPDATE=1`) | docs can't drift behind the public API | **"keep README current with new changes"** |
+| G12 | **README references the current RESULTS doc** | the published evidence link tracks the release | "claims are reproducible" |
+| G14 | **Publishing identity**: commits/pushes carry the maintainer's name and origin, with a push-range history scan | releases are attributable to a person, not a tool | "it ships under my account" |
+| G15 | **Shipped documentation**: README has no "Unreleased" marker, every `Fixed in vX.Y.Z` claim exists in the CHANGELOG, the newest claim matches the package version, link text agrees with its href, and (Python) every `[project.urls]` entry matches `git remote origin` | the file inside the tarball is not lying | "the page users land on from an advisory is correct" |
+| — | **Gate honesty** (`scripts/check-gate-honesty.sh`): no CI step suffixed `\|\| true` outside a dated allowlist, and every gate `verify.sh` runs appears in THIS table | the catalog cannot drift from the gates, and a check cannot be made unfailable | "a green that was never evidence" |
+| — | **Corpus integrity** (`scripts/check-corpus-integrity.sh`): no corpus file is an HTTP error body or a stub, no corpus root is a symlink, denominator reported | detection claims rest on data that is actually data | "the corpus is real" |
 
 **Two standing regression tests run as part of G3** (no separate gate number — they're normal test files, automatically enforced whenever `vitest run` runs):
 - `tests/redos-safety.test.ts` — extracts every regex pattern in `src/` and stress-tests each against a fixed adversarial seed corpus, so a new catastrophic-backtracking regex fails the suite immediately instead of shipping and being found later by a manual sweep (v4.32.5's fix batch found 43 of these the hard way).
@@ -90,10 +96,22 @@ regression means a change fails if it raises false positives **or** lowers detec
 3. Bump version (package.json) + update CHANGELOG.md (top entry == new version).
 4. Write tests/adversarial/RESULTS-v<version>.md (numbers from a real run).
 5. If a baseline intentionally moves, update baseline.json + justify it in RESULTS.
-6. npm run verify   # must be green
-7. git tag -a v<version> ; git push origin main && git push origin v<version>
-8. git lfs push origin main   # if fixtures changed
+6. bash scripts/release.sh          # see below — do NOT tag by hand
 ```
+
+**Steps 1-5 are preparation; step 6 is the whole release.** `scripts/release.sh`
+runs preflight, pushes, WAITS for CI to go green, tags, cuts the release, then
+polls with a real `npm install` and probes the installed artifact before telling
+you that advisories may be published.
+
+This block previously ended with a hand-rolled `git tag … && git push …`, which
+is exactly what happened during 4.32.8: a release was cut before anyone confirmed
+the publish pipeline worked, and for a period the exploit was public with no
+installable fix. A registry HTTP 200 and a green workflow conclusion are both
+*proxies*; only an install is evidence. If you find yourself tagging by hand,
+that is the failure mode, not a shortcut.
+
+(`git lfs push origin main` if fixtures changed — release.sh does not cover LFS.)
 
 ## Overrides (use sparingly, and say why in the commit)
 

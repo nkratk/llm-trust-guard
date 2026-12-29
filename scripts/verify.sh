@@ -153,6 +153,12 @@ gate "G8 results doc present" bash -c '
 # v4.32.9 shipped a README describing its own security fix as "Unreleased",
 # because the README was finalised after the release was cut. Nothing checked
 # the content of a file that npm renders on the package page.
+# ── Corpus integrity: a detection claim is only as good as its inputs. Wired
+# hard once the four HTTP-error-body stubs and the absolute-path symlink were
+# removed; before that it was correctly red, and a permanently-red soft gate
+# is the `|| true` disease with a different spelling.
+gate "corpus integrity (datasets + fixtures)" bash scripts/check-corpus-integrity.sh
+
 # ── Gate honesty: no CI step that cannot fail, and no gate missing from the
 # catalog humans read. Both were found by review twice; both are mechanical.
 gate "gate honesty (cannot-fail steps + catalog drift)" bash scripts/check-gate-honesty.sh

@@ -17,7 +17,26 @@
 #   2. Every version string the README claims a fix "in" must exist in the
 #      CHANGELOG, and the newest one must be the version being published.
 set -uo pipefail
-cd "$(git rev-parse --show-toplevel)"
+# --root <dir>: check the docs in an EXTRACTED ARTIFACT instead of the worktree.
+#
+# This matters because the two can differ, and the difference is what ships. The
+# "Unreleased" README defect reached the registry precisely because the README
+# that was checked and the README inside the tarball were not the same file at
+# the same moment. scripts/check-artifact.sh calls this with --root so the
+# assertions run against what a consumer actually downloads — rule 5, extend the
+# existing check rather than writing a second one that drifts from it.
+#
+# In an extracted artifact there is no git, so the project-URL check needs the
+# expected origin supplied via EXPECTED_ORIGIN.
+ROOT=""
+if [ "${1:-}" = "--root" ]; then
+  ROOT="${2:?--root needs a directory}"
+  [ -d "$ROOT" ] || { echo "  ✗ --root $ROOT is not a directory"; exit 1; }
+  cd "$ROOT"
+  echo "  · checking the EXTRACTED ARTIFACT at $ROOT (not the worktree)"
+else
+  cd "$(git rev-parse --show-toplevel)"
+fi
 
 # ── Environment assertion ────────────────────────────────────────────────────
 # This gate shipped with `mapfile`, which macOS bash 3.2 does not provide. The

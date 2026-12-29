@@ -143,9 +143,87 @@ done <<EOF
 $(grep -noE '\[[A-Za-z0-9._-]+\.md\]\([^)]*\.md\)' README.md)
 EOF
 
+# ── Published claims must name the file that enforces them ───────────────────
+# The class G15 could not see. A README advertised "WildChat FPR gate:
+# 494/10,000 (locked, unchanged)" in the Python sibling, where no fixture,
+# baseline or test existed — "locked" asserts a regression gate and there was
+# none. Separately, figures were published that only an UNGATED test produces, so
+# a regression in them ships green. Both are claims about ENFORCEMENT, and G15
+# only ever validated claims about VERSIONS.
+#
+# Skipped in --root mode: the manifest and the gated test files are repo
+# artifacts, not tarball contents, so there is nothing to check inside an
+# extracted package.
+CLAIMS_CHECKED=0
+if [ -n "$ROOT" ]; then
+  echo "  · published-claims: not applicable to an extracted artifact"
+elif [ ! -f published-claims.json ]; then
+  echo "  · no published-claims.json — skipping claim/enforcement cross-check"
+else
+  CLAIMS_REPORT="$(node -e '
+    const fs = require("fs");
+    const m = JSON.parse(fs.readFileSync("published-claims.json", "utf8"));
+    const readme = fs.readFileSync("README.md", "utf8");
+    const out = [];
+    let checked = 0;
+
+    for (const c of m.claims || []) {
+      checked++;
+      // (i) a dead entry fails, so the manifest cannot rot while looking maintained
+      if (!readme.includes(c.pattern)) {
+        out.push("ERR|claim no longer present in README.md: " + JSON.stringify(c.pattern).slice(0, 90));
+        continue;
+      }
+      if (c.kind === "prose") {
+        if (!c.reason) out.push("ERR|kind=prose needs a reason: " + c.pattern.slice(0, 60));
+        continue;
+      }
+      // (ii) kind=enforced must name a file that exists
+      if (!c.enforcedBy) { out.push("ERR|kind=enforced with no enforcedBy: " + c.pattern.slice(0, 60)); continue; }
+      if (!fs.existsSync(c.enforcedBy)) {
+        out.push("ERR|claims enforcement by a file that does not exist: " + c.enforcedBy);
+        continue;
+      }
+      // (iii) gated=true must mean the file is in the gated run
+      if (c.gated === true && !/^tests\/.*\.(test|spec)\.ts$/.test(c.enforcedBy) && !c.enforcedBy.endsWith(".json")) {
+        out.push("ERR|gated=true but " + c.enforcedBy + " is not a file the gated test run executes");
+      }
+    }
+
+    // (iv) every README hit on the enforcement vocabulary needs an entry
+    const vocab = m.vocabulary || [];
+    const lines = readme.split("\n");
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      // Word-boundary matched, not substring: the first run flagged
+      // `console.log("Blocked:", ...)` in a code sample, because "locked" is a
+      // substring of "Blocked". A vocabulary scan that fires on code samples
+      // would be bypassed within a week.
+      if (!vocab.some((v) => new RegExp("\\b" + v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "\\b", "i").test(line))) continue;
+      const covered = (m.claims || []).some((c) => line.includes(c.pattern) || c.pattern.includes(line.trim()));
+      if (!covered) out.push("ERR|README.md:" + (i + 1) + " makes an enforcement-vocabulary claim with no manifest entry: " + line.trim().slice(0, 70));
+    }
+
+    out.push("COUNT|" + checked);
+    console.log(out.join("\n"));
+  ' 2>&1)"
+  while IFS= read -r l; do
+    [ -z "$l" ] && continue
+    case "$l" in
+      COUNT\|*) CLAIMS_CHECKED="${l#COUNT|}" ;;
+      ERR\|*)   err "${l#ERR|}" ;;
+      *)        echo "      $l" ;;
+    esac
+  done <<CLAIMS
+$CLAIMS_REPORT
+CLAIMS
+  UNGATED="$(node -p "JSON.parse(require('fs').readFileSync('published-claims.json','utf8')).claims.filter(c=>c.kind==='enforced'&&c.gated!==true).length" 2>/dev/null || echo 0)"
+  [ "${UNGATED:-0}" -gt 0 ] && echo "      · $UNGATED claim(s) declared gated=false — stated, not hidden"
+fi
+
 # ── Anti-vacuity ─────────────────────────────────────────────────────────────
 # Report the denominator. "0 of 0 passed" is not a pass.
-echo "  · examined: 1 README, $CHECKED version claim(s), $LINKS_CHECKED file-named link(s)"
+echo "  · examined: 1 README, $CHECKED version claim(s), $LINKS_CHECKED file-named link(s), $CLAIMS_CHECKED published claim(s)"
 if [ ! -s README.md ]; then
   echo "  ✗ README.md is empty or missing — this gate examined nothing"
   exit 1

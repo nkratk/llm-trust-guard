@@ -1,0 +1,62 @@
+{
+  "note": "Binds every enforcement claim and published figure in README.md to the file that actually enforces it. Checked by scripts/check-shipped-docs.sh (gate G15). WHY: a README advertised a 'WildChat FPR gate ... (locked, unchanged)' in the Python sibling where no fixture, baseline or test existed — 'locked' asserts a regression gate, and none was there. Separately, figures were published that only an UNGATED test produces, so a regression in them would ship green. G15 validated version claims, not gate claims, and nothing validated the second class at all. This manifest is data a gate reads on every push, not prose — which is the difference between it and the RELEASE-RUNBOOK that was never written.",
+  "rules": [
+    "Every entry's `pattern` must still appear in README.md — a dead entry fails, so the manifest cannot rot while looking maintained.",
+    "Every README hit on the enforcement vocabulary must be covered by an entry — so a new unbacked claim cannot be added silently.",
+    "kind=enforced requires `enforcedBy` to name an existing file.",
+    "kind=enforced with gated=true requires that file to be inside the gated test run.",
+    "kind=prose is for vocabulary matches that are NOT enforcement claims. It needs a reason, so the escape hatch stays visible and small.",
+    "gated=false is allowed and sometimes correct, but it must be stated. An ungated published figure is a figure a regression can change without failing anything."
+  ],
+  "vocabulary": [
+    "regression gate",
+    "FPR gate",
+    "locked",
+    "ratchet",
+    "enforced",
+    "pinned",
+    "gated"
+  ],
+  "claims": [
+    {
+      "pattern": "WildChat FPR gate: **494/10,000 = 4.94%** (locked, deterministic regression gate run on every push)",
+      "kind": "enforced",
+      "enforcedBy": "tests/adversarial/wildchat-regression.test.ts",
+      "gated": true,
+      "note": "Baseline in tests/adversarial/baseline.json, fixture pinned by sha256. REQUIRE_WILDCHAT=1 in verify.sh and the CI verify job turns a missing fixture into a failure; elsewhere it skips but says it checked nothing."
+    },
+    {
+      "pattern": "82.1% recall across 1,182 threat groups",
+      "kind": "enforced",
+      "enforcedBy": "tests/adversarial/recall-baseline.json",
+      "gated": true,
+      "note": "HONEST SCOPE: the ratchet enforces PER-CATEGORY caught counts, which is a stronger and narrower guarantee than this aggregate percentage. No file asserts the figure 82.1% itself, so the aggregate can drift while every category floor holds. Recomputing it is tracked as issue #32; until then the number is a measurement, and the per-category floor is the enforcement."
+    },
+    {
+      "pattern": "the threat-corpus recall ratchet and the sha256-pinned WildChat false-positive baseline both hold",
+      "kind": "enforced",
+      "enforcedBy": "tests/adversarial/wildchat-regression.test.ts",
+      "gated": true,
+      "note": "Two mechanisms in one sentence: the recall ratchet (tests/adversarial/recall-baseline.json, asserted by adversarial-benchmark.test.ts) and the sha256-pinned FP baseline (tests/adversarial/baseline.json, asserted here). Both run in the gated vitest pass, which includes tests/**/*.test.ts with no adversarial exclusion — unlike the Python sibling, where CI ignores tests/adversarial."
+    },
+    {
+      "pattern": "ratchets against `tests/redos-anchored-baseline.json`",
+      "kind": "enforced",
+      "enforcedBy": "tests/redos-safety.test.ts",
+      "gated": true,
+      "note": "Known debt is ratcheted per engine; an unknown flagged pattern fails, a baselined one does not."
+    },
+    {
+      "pattern": "carries a pinned sensitivity control",
+      "kind": "enforced",
+      "enforcedBy": "tests/redos-safety.test.ts",
+      "gated": true,
+      "note": "The canary: a deliberately vulnerable pattern the sweep must still flag. Without it a sweep that stopped detecting anything would look perfect."
+    },
+    {
+      "pattern": "gated by a Luhn checksum",
+      "kind": "prose",
+      "reason": "Describes an ALGORITHM guarding a detection path, not a CI gate. This is the false-positive the vocabulary scan was always going to produce, recorded rather than silently excluded — narrowing the vocabulary until this stopped matching would also stop it matching real claims."
+    }
+  ]
+}

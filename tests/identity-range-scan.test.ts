@@ -35,7 +35,25 @@ function runScan(cwd: string, refLine: string, remoteUrl: string) {
     const stdout = execFileSync(
       "bash",
       [SCRIPT, "--push-range", "origin", remoteUrl],
-      { cwd, input: refLine, encoding: "utf-8", stdio: ["pipe", "pipe", "pipe"] }
+      {
+        cwd,
+        input: refLine,
+        encoding: "utf-8",
+        stdio: ["pipe", "pipe", "pipe"],
+        // CI MUST be unset. check-identity.sh short-circuits with `exit 0` when
+        // CI is set — a runner has no identity to attribute — so with CI
+        // present this control would pass a known-bad commit and the test would
+        // fail on every runner. Verified: same bad commit exits 1 without CI and
+        // 0 with CI=true.
+        //
+        // This test exercises the SCRIPT'S SCANNING LOGIC, not the ambient
+        // environment, so the environment must not be allowed to answer for it.
+        // Note what the short-circuit also means: the range scan does not run in
+        // CI at all. Server-side author verification is tracked as T033.
+        env: Object.fromEntries(
+          Object.entries(process.env).filter(([k]) => k !== "CI" && k !== "GITHUB_ACTIONS")
+        ) as NodeJS.ProcessEnv,
+      }
     );
     return { code: 0, out: stdout };
   } catch (e: unknown) {

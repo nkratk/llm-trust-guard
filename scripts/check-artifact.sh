@@ -83,8 +83,9 @@ else
 fi
 
 SHIPPED_REPO="$(node -p "((require('$TMP/x/package.json').repository)||{}).url||''" 2>/dev/null | sed -E 's#^git\+##; s#(\.git)?$##')"
+case "$ORIGIN" in *github.com*) ;; *) ORIGIN="" ;; esac   # a local/mirror clone cannot answer this
 if [ -z "$ORIGIN" ]; then
-  echo "    · no git origin — skipping repository-URL check"
+  echo "    · origin is absent or not a GitHub remote — cannot judge the shipped repository URL, skipping"
 elif [ "$SHIPPED_REPO" = "$ORIGIN" ]; then
   ok "shipped repository.url matches origin ($ORIGIN)"
 else

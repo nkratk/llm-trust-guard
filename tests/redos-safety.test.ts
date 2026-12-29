@@ -469,6 +469,34 @@ function timeMsMin(regex: RegExp, seed: string): number {
   return best;
 }
 
+
+/**
+ * Decide super-linearity from a SERIES of sizes, not one two-point ratio.
+ *
+ * WHY: a single ratio at one 4x step cannot tell a transient from a trend, and
+ * the Python sibling's identical check proved it in BOTH directions on one run.
+ * It flagged two already-bounded markdown-exfil patterns at 6.0x and 9.2x that
+ * measure ~2.0-2.5x per doubling from 2k to 32k reps (linear), while a genuinely
+ * quadratic morse pattern — `[.\-]{2,}\s+[.\-]{2,}`, live in BOTH published
+ * packages and reachable from PromptLeakageGuard.check() — sat at the absolute
+ * ceiling for months and was flagged only under load. Raising the threshold
+ * would have buried the real one; keeping it low flags the fake ones. The
+ * threshold was never the right lever.
+ *
+ * A quadratic stays ~4x per doubling at EVERY size; a transient is one sample in
+ * one place and cannot persist. Requiring a majority of doublings above 3.0
+ * tolerates one noisy point, which is exactly what a single step could not.
+ */
+function scalingIsSuperlinear(regex: RegExp, makeSeed: (n: number) => string, baseReps: number): { superlinear: boolean; series: string } {
+  const sizes = [baseReps, baseReps * 2, baseReps * 4, baseReps * 8];
+  const times = sizes.map((n) => timeMsMin(regex, makeSeed(n)));
+  const ratios = times.slice(1).map((t, i) => t / Math.max(times[i], 1e-9));
+  const series =
+    sizes.map((n, i) => `${n}:${times[i].toFixed(1)}ms`).join("  ") +
+    `  (per-doubling ${ratios.map((r) => r.toFixed(1) + "x").join(", ")})`;
+  return { superlinear: ratios.filter((r) => r > 3.0).length > ratios.length / 2, series };
+}
+
 // ─── Unit corpus for the anchor parser ───────────────────────────────────────
 //
 // anchorOf() is an ad-hoc regex parser, and an ad-hoc regex parser with no tests
@@ -610,10 +638,19 @@ describe("ReDoS safety sweep (every regex in src/)", () => {
         } else if (smallMs >= MIN_SMALL_MS) {
           const ratio = largeMs / smallMs;
           if (ratio > RATIO_THRESHOLD) {
-            violations.push(
-              `${file} :: ${source.slice(0, 80)} :: ${smallMs.toFixed(1)}ms@${SMALL_REPS} -> ${largeMs.toFixed(1)}ms@${LARGE_REPS} ` +
-              `(ratio ${ratio.toFixed(1)}x for a 4x size step — quadratic-shaped) tmpl=${JSON.stringify(tmpl)}`
-            );
+            // Confirm across a SERIES before flagging — see scalingIsSuperlinear.
+            // 5 samples at one size step was still not enough in the sibling.
+            const { superlinear, series } = scalingIsSuperlinear(regex, (n) => tmpl.repeat(n), SMALL_REPS);
+            if (superlinear) {
+              violations.push(
+                `${file} :: ${source.slice(0, 80)} :: SUPER-LINEAR ACROSS SIZES — ${series} tmpl=${JSON.stringify(tmpl)}`
+              );
+            } else {
+              console.log(
+                `  · not super-linear across sizes (single-step said ${ratio.toFixed(1)}x): ` +
+                `${file} :: ${source.slice(0, 50)} :: ${series}`
+              );
+            }
           }
         }
       }
@@ -724,7 +761,21 @@ describe("ReDoS safety sweep (every regex in src/)", () => {
           // patterns that look suspicious.
           if (smallMs < ANCHOR_SUSPICION_MS) continue;
 
-          const largeMs = timeMsMinN(regex, anchor + filler.repeat(ANCHOR_LARGE_REPS), 1);
+          // CONFIRM BEFORE FLAGGING. This was `timeMsMinN(..., 1)` — a SINGLE
+          // sample judged against an absolute 50ms floor, which is the arm most
+          // exposed to a loaded machine. The ratio arm already uses
+          // ANCHOR_RATIO_SAMPLES after two CI false positives widened
+          // RATIO_THRESHOLD 8.0 -> 10.0; the absolute arm never got the same
+          // treatment, and nothing justified the asymmetry. GitHub runners are
+          // 2-core shared VMs, which is the load profile that produced a red in
+          // the Python sibling's identical code during review.
+          //
+          // Re-measuring cannot hide a real finding — a super-linear pattern
+          // stays super-linear in its minimum — and the cost falls only on
+          // already-suspicious patterns, since tier 1 has already filtered.
+          // Confirming keeps sensitivity; widening the threshold a third time
+          // would not.
+          const largeMs = timeMsMinN(regex, anchor + filler.repeat(ANCHOR_LARGE_REPS), ANCHOR_RATIO_SAMPLES);
           const ratio = largeMs / Math.max(smallMs, 0.001);
 
           if (largeMs > ANCHOR_ABS_FLOOR_MS) {

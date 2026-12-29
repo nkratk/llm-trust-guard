@@ -633,7 +633,25 @@ export class PromptLeakageGuard {
     let riskContribution = 0;
 
     // Check if input contains Morse-like patterns
-    const morsePattern = /[.\-]{2,}\s+[.\-]{2,}/;
+    // BOUNDED quantifiers (CWE-1333). The original /[.\-]{2,}\s+[.\-]{2,}/ is
+    // quadratic on a long run of dots or dashes with no whitespace: from every
+    // start position the greedy run scans to the end, the required \s+ fails,
+    // and the engine restarts one character along. Measured on the PUBLISHED
+    // 4.32.9 tarball via the public PromptLeakageGuard.check(): 890 ms at 20k
+    // dots, 4,114 ms at 40k — the same shape and guard family as
+    // GHSA-86cx-rv98-j3g4.
+    //
+    // Bounding each run is the right fix rather than anchoring: the classes are
+    // already disjoint (dots/dashes vs whitespace), so the cost is the unbounded
+    // rescan, not adjacency. 16 symbols far exceeds any real morse group (the
+    // longest keyword group is 5), and this regex is only a PRE-FILTER — a
+    // violation still requires a literal MORSE_KEYWORDS match — so narrowing it
+    // cannot lose detection.
+    //
+    // The SEPARATOR stays \s+. Bounding it as well was tried and rejected on
+    // measurement: it changed behaviour on 9-or-more-space separators and was
+    // slower. The quadratic lives in the symbol runs.
+    const morsePattern = /[.\-]{2,16}\s+[.\-]{2,16}/;
     if (morsePattern.test(input)) {
       // Check for known prompt-related Morse
       for (const keyword of this.MORSE_KEYWORDS) {

@@ -380,7 +380,23 @@ export class CodeExecutionGuard {
     // Pluggable analyzer backend (optional AST analysis — acorn/oxc/etc.).
     // Additive: only adds findings the regex missed. A throwing backend must
     // never crash the guard — fall back to the regex result.
-    if (this.analyzerBackend) {
+    //
+    // BOUNDED BEFORE THE EXPENSIVE WORK, not after it. `maxCodeLength` (default
+    // 10,000) was advisory here too: the check above pushes "code_too_long" and
+    // +20 risk, then execution CONTINUES and the backend receives the FULL input.
+    // A cap that reports but does not protect is not a cap.
+    //
+    // The Python sibling's equivalent is worse because its AST pass is built in
+    // and always on: `analyze("-".repeat(20000), "python")` raises MemoryError on
+    // every Linux interpreter (3.9-3.13, deterministic), because 20,000 unary
+    // operators are pathological for CPython's PEG parser. This repo's default is
+    // regex-only, so the DEFAULT path has no parser to exhaust — but a consumer
+    // who plugs in acorn or oxc would be handed unbounded input despite having
+    // configured a cap, and the exhaustion would happen in THEIR parser.
+    //
+    // Findings beyond the cap are documented as additive only, so the regex sweep
+    // still runs and code_too_long is still reported.
+    if (this.analyzerBackend && code.length <= this.config.maxCodeLength) {
       try {
         for (const finding of this.analyzerBackend(code, normalizedLang)) {
           const v = `analyzer_${finding.name}`;
